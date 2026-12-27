@@ -1,0 +1,577 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}
+  {% if tab == 'heatmap' %}World Market Heat Grid — Causal Lab
+  {% elif tab == 'network' %}Supply-Chain Ripples — Causal Lab
+  {% elif tab == 'correlation' %}Macro &amp; Stock Correlation — Causal Lab
+  {% else %}Sector Time Machine — Causal Lab{% endif %}
+{% endblock %}
+{% block content %}
+
+{# ===================================================================== #}
+{# 1. WORLD MARKET HEAT GRID (78 COMPANIES x 15 INDUSTRIES)              #}
+{# ===================================================================== #}
+{% if tab == 'heatmap' and heatmap_data %}
+<section class="today-head">
+  <h1>World market heat grid</h1>
+  <p class="today-answer">
+    All {{ stats.companies }} tracked companies grouped across 15 industries. Switch timeframes or view by price move, news mood, or unusual daily swing.
+  </p>
+</section>
+
+<div class="filter-bar compact" style="justify-content:space-between;">
+  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+    <span class="muted" style="font-size:12px; font-weight:600;">Window:</span>
+    {% for tf_code, tf_lbl in [('1d', '1D'), ('1w', '1W'), ('1m', '1M'), ('1y', '1Y')] %}
+    <a href="/playground?tab=heatmap&tf={{ tf_code }}&lens={{ heatmap_data.lens }}" class="chip {% if heatmap_data.timeframe == tf_code %}active{% endif %}">{{ tf_lbl }}</a>
+    {% endfor %}
+  </div>
+  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+    <span class="muted" style="font-size:12px; font-weight:600;">Color by:</span>
+    {% for l_code, l_lbl in [('price', 'Price move'), ('mood', 'News mood'), ('swing', 'Unusual swing')] %}
+    <a href="/playground?tab=heatmap&tf={{ heatmap_data.timeframe }}&lens={{ l_code }}" class="chip {% if heatmap_data.lens == l_code %}active{% endif %}">{{ l_lbl }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="hm-legend">
+  <span>Scale:</span>
+  <span class="hm-swatch" style="background:var(--heat-neg-3);"></span><span>Strong drop</span>
+  <span class="hm-swatch" style="background:var(--heat-neg-2);"></span><span>Down</span>
+  <span class="hm-swatch" style="background:var(--heat-flat); border:1px solid var(--card-border);"></span><span>Flat</span>
+  <span class="hm-swatch" style="background:var(--heat-pos-2);"></span><span>Up</span>
+  <span class="hm-swatch" style="background:var(--heat-pos-3);"></span><span>Strong gain</span>
+  <span class="muted" style="margin-left:auto;">Tap any company to open its full research page</span>
+</div>
+
+<div class="hm-wrap">
+  {% for sec in heatmap_data.sectors %}
+  <section class="hm-sector">
+    <div class="hm-sector-head">
+      <a href="/companies?sector={{ sec.sector | urlencode }}" class="hm-sector-name">{{ sec.sector }}</a>
+      <span class="hm-sector-avg {% if sec.avg_return_pct >= 0 %}pos{% else %}neg{% endif %}">{{ '▲' if sec.avg_return_pct >= 0 else '▼' }} {{ "%+.1f%%"|format(sec.avg_return_pct) }}</span>
+    </div>
+    <div class="hm-grid">
+      {% for t in sec.tiles %}
+      <a href="/companies/{{ t.ticker }}" class="hm-tile tone-{{ t.tone }}" aria-label="{{ t.name }} ({{ t.ticker }}): {{ t.display_val }}">
+        <span class="hm-tk">{{ t.ticker }}</span>
+        <span class="hm-val">{{ t.display_val }}</span>
+        <span class="hm-tip">
+          <strong>{{ t.name }}</strong> ({{ t.ticker }})<br>
+          {{ t.sector }} &middot; {{ t.hub | human_hub }}<br>
+          {% if t.return_pct is not none %}Move ({{ heatmap_data.timeframe | upper }}): {{ "%+.2f%%"|format(t.return_pct) }}{% endif %}
+          {% if t.close is not none %}<br>Close: {{ t.close | fmt_num(2) }} {{ t.currency }}{% endif %}
+          {% if t.swing_ratio is not none %}<br>Swing: {{ "%.1fx"|format(t.swing_ratio) }} normal{% endif %}
+          {% if t.tailwinds or t.headwinds %}<br>News: {{ t.tailwinds }} boost / {{ t.headwinds }} pressure{% endif %}
+        </span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+
+{# ===================================================================== #}
+{# 2. INTERACTIVE SUPPLY-CHAIN RIPPLE EXPLORER (PURE INLINE SVG)         #}
+{# ===================================================================== #}
+{% elif tab == 'network' and network_data %}
+<section class="today-head">
+  <h1>Supply-chain ripples</h1>
+  <p class="today-answer">
+    Pick any company to see its suppliers, customers, and competitors &mdash; then simulate a shock to see how pressure or boosts flow through the chain.
+  </p>
+</section>
+
+<div class="card">
+  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+    <label style="font-size:13px; font-weight:600;" for="netTickerSel">Company:</label>
+    <select id="netTickerSel" class="select-input" style="font-size:13px; min-width:190px;">
+      {% for tk in network_data.all_tickers %}
+      <option value="{{ tk.ticker }}" {% if network_data.focus and tk.ticker == network_data.focus.id %}selected{% endif %}>{{ tk.ticker }} &middot; {{ tk.name }}</option>
+      {% endfor %}
+    </select>
+
+    <label style="font-size:13px; font-weight:600; margin-left:4px;" for="netShockSel">Simulate shock:</label>
+    <select id="netShockSel" class="select-input" style="font-size:13px;">
+      {% for sk, sm in network_data.shocks.items() %}
+      <option value="{{ sk }}" {% if network_data.shock == sk %}selected{% endif %}>{{ sm.label }}</option>
+      {% endfor %}
+    </select>
+
+    <span id="netStatusNote" class="muted" style="font-size:12px; margin-left:auto;" aria-live="polite">Click any highlighted company to re-center</span>
+  </div>
+  <div id="netBreadcrumb" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px; font-size:12px;"></div>
+</div>
+
+<div class="net-wrap" id="netWrap">
+  <svg id="netSvgLines" class="net-svg-lines" aria-hidden="true"></svg>
+  <div class="net-grid" id="netGrid">
+    <div class="net-col" id="netUpCol">
+      <div class="net-col-label">Suppliers (Upstream)</div>
+    </div>
+    <div class="net-col" id="netCenterCol"></div>
+    <div class="net-col" id="netDownCol">
+      <div class="net-col-label">Customers (Downstream)</div>
+    </div>
+  </div>
+  <div class="net-comp" id="netCompStrip"></div>
+</div>
+
+<p class="muted" style="font-size:12px; margin-top:10px;">
+  Shock coloring uses historical 252-day empirical betas &amp; exposure sensitivities stored in SQLite. Research visualization only &mdash; not financial advice.
+</p>
+
+<style>
+  @keyframes netRipplePulse {
+    0% { box-shadow: 0 0 0 0 rgba(19, 122, 75, 0.35); }
+    70% { box-shadow: 0 0 0 8px rgba(19, 122, 75, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(19, 122, 75, 0); }
+  }
+  @keyframes netRipplePulseRed {
+    0% { box-shadow: 0 0 0 0 rgba(180, 35, 24, 0.35); }
+    70% { box-shadow: 0 0 0 8px rgba(180, 35, 24, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(180, 35, 24, 0); }
+  }
+  .net-wrap.shock-active .net-boost { animation: netRipplePulse 1.6s ease-out 2; }
+  .net-wrap.shock-active .net-pressure { animation: netRipplePulseRed 1.6s ease-out 2; }
+  @media (prefers-reduced-motion: reduce) {
+    .net-wrap.shock-active .net-boost, .net-wrap.shock-active .net-pressure { animation: none; }
+  }
+</style>
+
+<script>
+(function () {
+  var initialData = {{ network_data | tojson }};
+  var tkSel = document.getElementById('netTickerSel');
+  var shockSel = document.getElementById('netShockSel');
+  var upCol = document.getElementById('netUpCol');
+  var centerCol = document.getElementById('netCenterCol');
+  var downCol = document.getElementById('netDownCol');
+  var compStrip = document.getElementById('netCompStrip');
+  var svgEl = document.getElementById('netSvgLines');
+  var wrapEl = document.getElementById('netWrap');
+  var statusEl = document.getElementById('netStatusNote');
+  var crumbEl = document.getElementById('netBreadcrumb');
+  var currentTicker = (initialData.focus && initialData.focus.id) || 'NVDA';
+  var visited = [];
+
+  function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  function renderBreadcrumb(tk) {
+    if (!crumbEl || !tk) return;
+    var idx = visited.indexOf(tk);
+    if (idx !== -1) visited = visited.slice(0, idx + 1);
+    else visited.push(tk);
+    if (visited.length > 6) visited = visited.slice(-6);
+    crumbEl.innerHTML = '<span class="muted" style="font-weight:600;">Path:</span>' +
+      visited.map(function(t, i) {
+        var isCur = (i === visited.length - 1);
+        var btn = isCur
+          ? '<span class="dir-pill neutral mono" style="font-weight:700;">' + esc(t) + '</span>'
+          : '<button type="button" class="chip js-net-jump mono" data-ticker="' + esc(t) + '" style="padding:2px 8px; font-size:11.5px;">' + esc(t) + '</button>';
+        return btn + (isCur ? '' : '<span class="muted">&rarr;</span>');
+      }).join('');
+  }
+
+  function effectBadge(eff) {
+    if (!eff || eff.tone === 'neutral' || !eff.label) return '';
+    var cls = eff.tone === 'boost' ? 'up' : 'down';
+    var arrow = eff.tone === 'boost' ? '▲ ' : '▼ ';
+    return '<span class="dir-pill ' + cls + '" style="font-size:10.5px; padding:1px 7px;">' + arrow + esc(eff.label) + '</span>';
+  }
+
+  function toneClass(eff) {
+    if (!eff || eff.tone === 'neutral') return '';
+    return eff.tone === 'boost' ? 'net-boost' : 'net-pressure';
+  }
+
+  function shortName(nm) {
+    var s = String(nm || '').trim();
+    if (s.length <= 28) return s;
+    var cut = s.slice(0, 27).trim();
+    if (cut.indexOf('(') !== -1 && cut.indexOf(')') === -1) {
+      cut = cut.replace(/\s*\([^)]*$/, '').trim();
+    }
+    return cut + (cut.length < s.length ? '…' : '');
+  }
+
+  function renderNodeHtml(n) {
+    var cls = 'net-node ' + (n.tracked ? 'is-tracked ' : '') + toneClass(n.effect);
+    var hop = (n.hop2 && n.hop2.length) ? '<div class="net-hop2">2nd hop: ' + esc(n.hop2.join(' · ')) + '</div>' : '';
+    return '<div class="' + cls + '" data-ticker="' + esc(n.id) + '" data-tracked="' + (n.tracked ? '1' : '0') + '"' + (n.tracked ? ' tabindex="0" role="button"' : '') + '>' +
+      '<div class="net-node-top"><strong class="mono" style="font-size:12.5px;">' + esc(n.id) + '</strong>' + effectBadge(n.effect) + '</div>' +
+      '<div class="muted" style="font-size:11.5px;">' + esc(shortName(n.name)) + '</div>' + hop + '</div>';
+  }
+
+  function drawConnectors() {
+    if (!svgEl || !wrapEl) return;
+    var wRect = wrapEl.getBoundingClientRect();
+    svgEl.setAttribute('viewBox', '0 0 ' + Math.max(1, wRect.width) + ' ' + Math.max(1, wRect.height));
+    var centerNode = centerCol.querySelector('.net-node');
+    if (!centerNode) { svgEl.innerHTML = ''; return; }
+    var cRect = centerNode.getBoundingClientRect();
+    var cxL = cRect.left - wRect.left;
+    var cxR = cRect.right - wRect.left;
+    var cy = cRect.top + cRect.height / 2 - wRect.top;
+    var paths = [];
+
+    upCol.querySelectorAll('.net-node').forEach(function (el) {
+      var r = el.getBoundingClientRect();
+      var x1 = r.right - wRect.left;
+      var y1 = r.top + r.height / 2 - wRect.top;
+      var mx = (x1 + cxL) / 2;
+      paths.push('<path d="M ' + x1 + ' ' + y1 + ' C ' + mx + ' ' + y1 + ', ' + mx + ' ' + cy + ', ' + cxL + ' ' + cy + '" fill="none" stroke="var(--line-strong)" stroke-width="1.8" />');
+    });
+    downCol.querySelectorAll('.net-node').forEach(function (el) {
+      var r = el.getBoundingClientRect();
+      var x2 = r.left - wRect.left;
+      var y2 = r.top + r.height / 2 - wRect.top;
+      var mx = (cxR + x2) / 2;
+      paths.push('<path d="M ' + cxR + ' ' + cy + ' C ' + mx + ' ' + cy + ', ' + mx + ' ' + y2 + ', ' + x2 + ' ' + y2 + '" fill="none" stroke="var(--line-strong)" stroke-width="1.8" />');
+    });
+    svgEl.innerHTML = paths.join('');
+  }
+
+  function renderGraph(data) {
+    if (!data || !data.focus) return;
+    currentTicker = data.focus.id;
+    if (tkSel) tkSel.value = currentTicker;
+    renderBreadcrumb(currentTicker);
+    wrapEl.classList.toggle('shock-active', data.shock && data.shock !== 'none');
+
+    upCol.innerHTML = '<div class="net-col-label">Suppliers (Upstream)</div>' +
+      (data.upstream.length ? data.upstream.map(renderNodeHtml).join('') : '<div class="muted" style="font-size:12px; text-align:center;">Broad inputs</div>');
+
+    var fc = data.focus;
+    var fCls = 'net-node is-center ' + toneClass(fc.effect);
+    centerCol.innerHTML = '<div class="' + fCls + '">' +
+      '<span class="mono" style="font-size:18px; font-weight:700;">' + esc(fc.id) + '</span>' +
+      '<span style="font-size:13px; opacity:0.9;">' + esc(fc.name) + '</span>' +
+      '<span style="font-size:11px; opacity:0.75; margin-top:2px;">' + esc(fc.sector) + '</span>' +
+      (fc.effect && fc.effect.label ? '<div style="margin-top:6px;">' + effectBadge(fc.effect) + '</div>' : '') +
+      '<a href="/companies/' + encodeURIComponent(fc.id) + '" style="margin-top:8px; font-size:11.5px; text-decoration:underline; color:inherit;">Open company &rarr;</a>' +
+      '</div>';
+
+    downCol.innerHTML = '<div class="net-col-label">Customers (Downstream)</div>' +
+      (data.downstream.length ? data.downstream.map(renderNodeHtml).join('') : '<div class="muted" style="font-size:12px; text-align:center;">Broad market</div>');
+
+    if (data.competitors && data.competitors.length) {
+      compStrip.innerHTML = '<span class="muted" style="font-size:12px; font-weight:600;">Direct competitors:</span>' +
+        data.competitors.map(function (c) {
+          var badge = (c.effect && c.effect.label) ? ' ' + esc(c.effect.label) : '';
+          var cls = 'chip ' + (c.effect && c.effect.tone === 'boost' ? 'active' : '');
+          if (c.tracked) {
+            return '<button type="button" class="' + cls + ' js-net-jump" data-ticker="' + esc(c.id) + '">' + esc(c.id) + badge + '</button>';
+          }
+          return '<span class="chip">' + esc(c.id) + '</span>';
+        }).join('');
+    } else {
+      compStrip.innerHTML = '';
+    }
+
+    if (statusEl) {
+      statusEl.textContent = data.shock !== 'none'
+        ? ('Simulating: ' + data.shock_label + ' · Click any node to re-center')
+        : 'Click any highlighted company to re-center';
+    }
+    requestAnimationFrame(drawConnectors);
+  }
+
+  async function loadGraph(tk, shock) {
+    try {
+      var url = '/api/v1/network/' + encodeURIComponent(tk) + '?shock=' + encodeURIComponent(shock || 'none');
+      var r = await fetch(url, { credentials: 'same-origin' });
+      if (!r.ok) return;
+      var data = await r.json();
+      renderGraph(data);
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', '/playground?tab=network&t=' + encodeURIComponent(data.focus.id) + '&shock=' + encodeURIComponent(shock || 'none'));
+      }
+    } catch (_) {}
+  }
+
+  function handleNodeActivate(target) {
+    var node = target.closest('.net-node[data-tracked="1"], .js-net-jump');
+    if (!node || target.closest('a')) return;
+    var tk = node.getAttribute('data-ticker');
+    if (tk && tk !== currentTicker) loadGraph(tk, shockSel.value);
+  }
+
+  wrapEl.addEventListener('click', function (e) { handleNodeActivate(e.target); });
+  if (crumbEl) crumbEl.addEventListener('click', function (e) { handleNodeActivate(e.target); });
+  wrapEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      var node = e.target.closest('.net-node[data-tracked="1"]');
+      if (node) { e.preventDefault(); handleNodeActivate(node); }
+    }
+  });
+
+  if (tkSel) tkSel.addEventListener('change', function () { loadGraph(tkSel.value, shockSel.value); });
+  if (shockSel) shockSel.addEventListener('change', function () { loadGraph(currentTicker, shockSel.value); });
+  window.addEventListener('resize', drawConnectors);
+
+  renderGraph(initialData);
+})();
+</script>
+
+{# ===================================================================== #}
+{# 3. MACRO <-> STOCK CORRELATION PLAYGROUND                             #}
+{# ===================================================================== #}
+{% elif tab == 'correlation' and corr_data %}
+<section class="today-head">
+  <h1>Macro &amp; stock correlation</h1>
+  <p class="today-answer">
+    Check whether a stock actually moves with oil, yields, gold, or currencies &mdash; using matched daily closes up to 5 years back.
+  </p>
+</section>
+
+<div class="card">
+  <form id="corrForm" method="get" action="/playground" class="search-form" style="margin-bottom:0; align-items:center;">
+    <input type="hidden" name="tab" value="correlation">
+    <select id="corrTicker" name="t" class="select-input" style="font-size:13px;" aria-label="Stock">
+      {% for c in corr_data.companies %}
+      <option value="{{ c.ticker }}" {% if c.ticker == corr_data.ticker %}selected{% endif %}>{{ c.ticker }} &middot; {{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <span class="muted" style="font-weight:700;">vs.</span>
+    <select id="corrMacro" name="m" class="select-input" style="font-size:13px;" aria-label="Macro factor">
+      {% for m in corr_data.macros %}
+      <option value="{{ m.series_key }}" {% if m.series_key == corr_data.macro_key %}selected{% endif %}>{{ m.label }}</option>
+      {% endfor %}
+    </select>
+    <select id="corrDays" name="days" class="select-input" style="font-size:13px;" aria-label="Time window">
+      {% for d_val, d_lbl in [(65, '3M'), (130, '6M'), (252, '1Y'), (756, '3Y'), (1260, '5Y')] %}
+      <option value="{{ d_val }}" {% if corr_data.window_days == d_val %}selected{% endif %}>{{ d_lbl }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn primary">Compare</button>
+  </form>
+</div>
+
+<div class="metric-strip" id="corrVerdictRow" aria-label="Correlation summary">
+  <div class="metric-cell">
+    <div class="metric-lbl">Plain-English verdict</div>
+    <div id="corrVerdict" style="margin-top:4px;" aria-live="polite">
+      <span class="dir-pill {% if corr_data.verdict_tone == 'tailwind' %}up{% elif corr_data.verdict_tone == 'headwind' %}down{% else %}neutral{% endif %}">{{ corr_data.verdict }}</span>
+    </div>
+    <div class="metric-sub">Based on matched daily moves</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Correlation (r) <span class="tip-icon" tabindex="0" data-tip="Ranges from -1.0 (always opposite) to +1.0 (always together). Near 0 means unrelated.">?</span></div>
+    <div class="metric-val" id="corrR">{{ "%+.2f"|format(corr_data.corr_r) }}</div>
+    <div class="metric-sub">Direction &amp; tightness</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Sensitivity (beta) <span class="tip-icon" tabindex="0" data-tip="Typical % move in the stock when the macro indicator moves 1%.">?</span></div>
+    <div class="metric-val" id="corrBeta">{{ "%+.2f"|format(corr_data.beta) }}</div>
+    <div class="metric-sub">Avg stock % per 1% move</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Sessions (R&sup2; = <span id="corrR2">{{ "%.0f%%"|format(corr_data.r_squared * 100) }}</span>) <span class="tip-icon" tabindex="0" data-tip="Share of daily stock variation explained by this single macro factor alone.">?</span></div>
+    <div class="metric-val" id="corrN">{{ corr_data.n_obs | fmt_num }}</div>
+    <div class="metric-sub">Shared trading days</div>
+  </div>
+</div>
+
+<div class="grid-equal-2">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span id="corrOverlayTitle">{{ corr_data.ticker }} vs. {{ corr_data.macro_label }} (Start = 100)</span></div>
+    <div id="corrOverlayChart" class="chart-box js-echart" data-chart='{{ corr_data.overlay_chart | tojson }}'></div>
+    <p class="chart-caption">Both lines start at 100 so you can compare direction and turning points visually.</p>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Daily return scatter &amp; best-fit line</span></div>
+    <div id="corrScatterChart" class="chart-box js-echart" data-chart='{{ corr_data.scatter_chart | tojson }}'></div>
+    <p class="chart-caption">Each dot is one trading day. The solid line shows the average slope (beta).</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById('corrForm');
+  var selT = document.getElementById('corrTicker');
+  var selM = document.getElementById('corrMacro');
+  var selD = document.getElementById('corrDays');
+  if (!form || !selT) return;
+
+  function withRegression(scatterSpec, beta) {
+    if (!scatterSpec || !Array.isArray(scatterSpec.points) || scatterSpec.points.length < 3 || typeof beta !== 'number' || isNaN(beta)) {
+      return scatterSpec;
+    }
+    var xs = scatterSpec.points.map(function(p){ return Number(p.x); }).filter(function(n){ return !isNaN(n); });
+    if (!xs.length) return scatterSpec;
+    var xMin = Math.min.apply(null, xs);
+    var xMax = Math.max.apply(null, xs);
+    var ys = scatterSpec.points.map(function(p){ return Number(p.y); }).filter(function(n){ return !isNaN(n); });
+    var meanX = xs.reduce(function(a,b){return a+b;},0) / xs.length;
+    var meanY = ys.reduce(function(a,b){return a+b;},0) / ys.length;
+    var intercept = meanY - beta * meanX;
+    var copy = Object.assign({}, scatterSpec);
+    copy.regression = [
+      [Number(xMin.toFixed(2)), Number((beta * xMin + intercept).toFixed(2))],
+      [Number(xMax.toFixed(2)), Number((beta * xMax + intercept).toFixed(2))]
+    ];
+    return copy;
+  }
+
+  window.addEventListener('DOMContentLoaded', function(){
+    var scEl = document.getElementById('corrScatterChart');
+    if (scEl && window.causalRenderChart) {
+      try {
+        var sp = JSON.parse(scEl.dataset.chart || '{}');
+        window.causalRenderChart(scEl, withRegression(sp, {{ corr_data.beta | tojson }}));
+      } catch (_) {}
+    }
+  });
+
+  async function refreshCorr() {
+    var qs = 't=' + encodeURIComponent(selT.value) + '&m=' + encodeURIComponent(selM.value) + '&days=' + encodeURIComponent(selD.value);
+    try {
+      var r = await fetch('/api/v1/correlation?' + qs, { credentials: 'same-origin' });
+      if (!r.ok) return;
+      var d = await r.json();
+      var pillTone = d.verdict_tone === 'tailwind' ? 'up' : (d.verdict_tone === 'headwind' ? 'down' : 'neutral');
+      document.getElementById('corrVerdict').innerHTML = '<span class="dir-pill ' + pillTone + '">' + d.verdict + '</span>';
+      document.getElementById('corrR').textContent = (d.corr_r >= 0 ? '+' : '') + Number(d.corr_r).toFixed(2);
+      document.getElementById('corrBeta').textContent = (d.beta >= 0 ? '+' : '') + Number(d.beta).toFixed(2);
+      document.getElementById('corrN').textContent = Number(d.n_obs).toLocaleString('en-US');
+      var r2El = document.getElementById('corrR2');
+      if (r2El) r2El.textContent = Math.round(Number(d.r_squared || 0) * 100) + '%';
+      document.getElementById('corrOverlayTitle').textContent = d.ticker + ' vs. ' + d.macro_label + ' (Start = 100)';
+      if (window.causalRenderChart) {
+        window.causalRenderChart(document.getElementById('corrOverlayChart'), d.overlay_chart);
+        window.causalRenderChart(document.getElementById('corrScatterChart'), withRegression(d.scatter_chart, Number(d.beta)));
+      }
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', '/playground?tab=correlation&' + qs);
+      }
+    } catch (_) {}
+  }
+
+  form.addEventListener('submit', function (e) { e.preventDefault(); refreshCorr(); });
+  [selT, selM, selD].forEach(function (el) { el.addEventListener('change', refreshCorr); });
+})();
+</script>
+
+{# ===================================================================== #}
+{# 4. TIME-MACHINE SECTOR ROTATION REPLAY                                #}
+{# ===================================================================== #}
+{% else %}
+<section class="today-head">
+  <h1>Sector time machine</h1>
+  <p class="today-answer">
+    Watch all 15 industries rotate week by week across Leading, Improving, Weakening, and Lagging quadrants over the past 1 to 3 years.
+  </p>
+</section>
+
+<div class="card">
+  <div class="card-title">
+    <span>1-week vs. 1-month industry rotation</span>
+    <div style="display:flex; gap:6px;">
+      {% for y_val in [1, 2, 3] %}
+      <button type="button" class="chip js-rp-year {% if replay_years == y_val %}active{% endif %}" data-years="{{ y_val }}">{{ y_val }}Y</button>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="replay-bar">
+    <button type="button" id="rpPlayBtn" class="btn sm primary">&#9654; Play</button>
+    <button type="button" id="rpSpeedBtn" class="btn sm">1x</button>
+    <input type="range" id="rpSlider" min="0" max="0" value="0" aria-label="Replay week">
+    <span id="rpDateLbl" class="replay-date">Loading&hellip;</span>
+  </div>
+  <div id="rpChart" class="chart-box lg js-echart" data-chart='{"type":"scatter","quadrants":true,"x_label":"1-Week Avg Move (%)","y_label":"1-Month Avg Move (%)","points":[]}'></div>
+  <p class="chart-caption">Faded trails show each industry's path over the previous 3 weeks.</p>
+</div>
+
+<script>
+(function () {
+  var playBtn = document.getElementById('rpPlayBtn');
+  var speedBtn = document.getElementById('rpSpeedBtn');
+  var slider = document.getElementById('rpSlider');
+  var dateLbl = document.getElementById('rpDateLbl');
+  var chartEl = document.getElementById('rpChart');
+  if (!playBtn || !chartEl) return;
+
+  var frames = [];
+  var idx = 0;
+  var timer = null;
+  var speed = 1;
+
+  function showFrame(i) {
+    if (!frames.length) return;
+    idx = Math.max(0, Math.min(frames.length - 1, i));
+    var f = frames[idx];
+    slider.value = idx;
+    dateLbl.textContent = f.date;
+
+    var pts = [];
+    var trailOpacities = [0.14, 0.24, 0.36];
+    for (var t = 3; t >= 1; t--) {
+      if (idx - t >= 0 && frames[idx - t] && Array.isArray(frames[idx - t].points)) {
+        var op = trailOpacities[3 - t];
+        frames[idx - t].points.forEach(function (tp) {
+          pts.push({ name: '', x: tp.x, y: tp.y, size: 6, group: tp.group, opacity: op });
+        });
+      }
+    }
+    (f.points || []).forEach(function (cp) { pts.push(cp); });
+
+    if (window.causalRenderChart) {
+      window.causalRenderChart(chartEl, {
+        type: 'scatter',
+        quadrants: true,
+        x_label: '1-Week Avg Move (%)',
+        y_label: '1-Month Avg Move (%)',
+        points: pts,
+      });
+    }
+  }
+
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.innerHTML = '&#9654; Play';
+  }
+
+  function startPlay() {
+    if (!frames.length) return;
+    if (idx >= frames.length - 1) idx = 0;
+    playBtn.innerHTML = '&#10074;&#10074; Pause';
+    timer = setInterval(function () {
+      if (idx >= frames.length - 1) { stopPlay(); return; }
+      showFrame(idx + 1);
+    }, speed === 2 ? 220 : 480);
+  }
+
+  async function loadYears(yr) {
+    stopPlay();
+    dateLbl.textContent = 'Loading…';
+    try {
+      var r = await fetch('/api/v1/playground/sector-replay?years=' + yr, { credentials: 'same-origin' });
+      if (!r.ok) return;
+      var d = await r.json();
+      frames = d.frames || [];
+      slider.max = Math.max(0, frames.length - 1);
+      showFrame(frames.length - 1);
+    } catch (_) {}
+  }
+
+  playBtn.addEventListener('click', function () { timer ? stopPlay() : startPlay(); });
+  speedBtn.addEventListener('click', function () {
+    speed = speed === 1 ? 2 : 1;
+    speedBtn.textContent = speed + 'x';
+    if (timer) { stopPlay(); startPlay(); }
+  });
+  slider.addEventListener('input', function () { stopPlay(); showFrame(Number(slider.value)); });
+  document.querySelectorAll('.js-rp-year').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.js-rp-year').forEach(function (x) { x.classList.toggle('active', x === b); });
+      loadYears(Number(b.getAttribute('data-years') || 1));
+    });
+  });
+
+  loadYears({{ replay_years }});
+})();
+</script>
+{% endif %}
+
+{% endblock %}

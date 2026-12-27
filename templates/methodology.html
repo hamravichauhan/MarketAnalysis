@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}How It Works — Causal Lab{% endblock %}
+{% block content %}
+
+<header class="today-head" style="padding-bottom:16px; margin-bottom:22px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">$0/month architecture &middot; Zero external LLM APIs &middot; Research only, NOT financial advice</p>
+      <h1 class="today-title" style="margin-bottom:4px;">How Causal Lab works</h1>
+      <p class="muted" style="margin:0; font-size:15px;">A calm, auditable lab built to test how real world news and filings move real companies — with misses shown alongside hits.</p>
+    </div>
+    <a href="/proof" class="btn sm primary">{{ icon('shield-check', 14) }} Verify daily proof {{ icon('arrow-right', 13) }}</a>
+  </div>
+</header>
+
+<!-- 6-STEP PIPELINE -->
+<section style="margin-bottom:28px;" aria-label="Research pipeline">
+  <div class="section-label" style="margin-top:0;"><span>From breaking news to verified proof (6 steps)</span></div>
+  <ol class="why-list" style="grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px 24px;">
+    <li><span class="why-num">1</span><span><strong>Collect</strong><br><span class="muted">{{ rss_count }} live-verified feeds, Meridian, ExtrovertNerd, SEC, NSE, and {{ macro_count }} daily macro series.</span></span></li>
+    <li><span class="why-num">2</span><span><strong>Cluster &amp; check novelty</strong><br><span class="muted">Group duplicate stories and distinguish first-time shocks from recycled follow-ups.</span></span></li>
+    <li><span class="why-num">3</span><span><strong>Match companies</strong><br><span class="muted">Map direct mentions and supply-chain ripples across {{ stats.companies }} flagship global companies.</span></span></li>
+    <li><span class="why-num">4</span><span><strong>Explain in 4 steps</strong><br><span class="muted">News &rarr; market link &rarr; company revenue/cost line &rarr; counter-view and invalidation trigger.</span></span></li>
+    <li><span class="why-num">5</span><span><strong>Lock at T=0</strong><br><span class="muted">Database triggers freeze each prediction before next close — zero retroactive edits or backtesting.</span></span></li>
+    <li><span class="why-num">6</span><span><strong>Grade &amp; seal daily</strong><br><span class="muted">Grade outcomes at 1D / 1W / 1M / 3M vs. local index and seal daily receipts with SHA-256.</span></span></li>
+  </ol>
+</section>
+
+<!-- 4 CORE GUARDRAILS -->
+<section class="metric-strip" aria-label="Core guardrails">
+  <div class="metric-cell">
+    <div class="metric-lbl" style="color:var(--accent); font-weight:600;">Strict Number Lock</div>
+    <div style="font-weight:700; font-size:15px; margin:2px 0;">Zero invented figures</div>
+    <div class="metric-sub">Every price, percentage, and date must match a verified API observation or official filing.</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl" style="color:var(--up); font-weight:600;">Zero Lookahead Bias</div>
+    <div style="font-weight:700; font-size:15px; margin:2px 0;">Locked before close</div>
+    <div class="metric-sub">SQLite triggers block retroactive edits. We never backtest AI opinions on old headlines.</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl" style="color:var(--text); font-weight:600;">SHA-256 Proof Chain</div>
+    <div style="font-weight:700; font-size:15px; margin:2px 0;">Tamper-evident ledger</div>
+    <div class="metric-sub">Each day's benchmark closes, early catches, and grades chain mathematically on <a href="/proof" class="text-link">Daily proof</a>.</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl" style="color:var(--mixed); font-weight:600;">$0/Month Stack</div>
+    <div style="font-weight:700; font-size:15px; margin:2px 0;">Zero external LLM APIs</div>
+    <div class="metric-sub">FastAPI, SQLite, local ECharts, self-hosted fonts, and open-weight models on free HF Spaces.</div>
+  </div>
+</section>
+
+<div class="co-two-col" style="margin-top:24px;">
+  <div>
+    <div class="section-label" style="margin-top:0;"><span>Research only &mdash; never financial advice</span></div>
+    <p style="font-size:15px; margin:0 0 10px;">{{ disclaimer }}</p>
+    <p class="muted" style="font-size:14px; margin:0;">Every headline, policy shift, filing, or commodity shock is treated as a testable hypothesis checked against regional market benchmarks over 1 day, 1 week, 1 month, and 3 months. Sample sizes are always shown beside every percentage, and misses are never hidden.</p>
+  </div>
+  <div>
+    <div class="section-label" style="margin-top:0;"><span>Live coverage</span></div>
+    <dl class="def-list">
+      <dt>Tracked companies</dt><dd>{{ stats.companies }} across 15 industries</dd>
+      <dt>Trading hubs</dt><dd>US &middot; India &middot; EU/UK &middot; JP/TW/KR &middot; CN/HK</dd>
+      <dt>Macro &amp; commodities</dt><dd>{{ macro_count }} daily series (5Y history)</dd>
+      <dt>Verified RSS feeds</dt><dd>{{ rss_count }} live-checked sources</dd>
+      <dt>Official filings</dt><dd>{{ stats.filings | fmt_num }} (SEC, NSE, SEBI, RBI, Central Banks)</dd>
+      <dt>Daily price bars</dt><dd>{{ stats.price_bars | fmt_num }}</dd>
+    </dl>
+  </div>
+</div>
+
+{% endblock %}

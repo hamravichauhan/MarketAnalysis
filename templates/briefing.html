@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}1-Minute Brief — Causal Lab{% endblock %}
+{% block content %}
+
+<div style="max-width:820px; margin:0 auto;">
+
+  <!-- Answer-First Printable & Copyable Header -->
+  <header style="padding-bottom:16px; border-bottom:1px solid var(--line);">
+    <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+      <div>
+        <p class="today-kicker" style="margin-bottom:6px;">
+          <span>{{ brief.date }}</span>
+          <span>&middot;</span>
+          <span>60-second summary &middot; Research only, NOT financial advice</span>
+        </p>
+        <h1 class="today-title" style="margin-bottom:4px;">1-minute brief</h1>
+        <p class="muted" style="margin:0; font-size:15px;">Market mood, unusual moves, and the clearest fresh company impacts.</p>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;" class="no-print">
+        <button type="button" id="copyBriefBtn" data-copy-target="briefCopyText" class="btn primary">{{ icon('copy', 14) }} Copy summary</button>
+        <button type="button" class="btn" onclick="window.print()">{{ icon('printer', 14) }} Print PDF</button>
+      </div>
+    </div>
+  </header>
+
+  <textarea id="briefCopyText" class="sr-only" aria-hidden="true">{{ brief_copy_text }}</textarea>
+
+  <!-- 4 Clean Inline Metrics -->
+  <section class="metric-strip" aria-label="Key market numbers">
+    <div class="metric-cell">
+      <div class="metric-lbl">Market mood</div>
+      <div class="metric-val" style="font-size:16.5px;">{{ brief.regime.risk_regime | human_regime }}</div>
+      <div class="metric-sub">{{ brief.regime.vol_regime | human_regime }}</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Fear index (VIX) <span class="tip-icon" tabindex="0" data-tip="Expected US market swings. Below 20 usually means calm markets; above 25 signals elevated swings.">?</span></div>
+      {% set vix_b = brief.regime.get('vix_close') %}
+      <div class="metric-val">{{ "%.1f"|format(vix_b) if vix_b is not none else "—" }}</div>
+      <div class="metric-sub">{% if vix_b is not none %}{{ 'Calm (<20)' if vix_b < 20 else ('Moderate (20–25)' if vix_b < 25 else 'Elevated (>25)') }}{% else %}No data{% endif %}</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">US dollar (DXY) &amp; trend</div>
+      <div class="metric-val">{{ "%.1f"|format(brief.regime.get('dxy_close')) if brief.regime.get('dxy_close') is not none else "—" }}</div>
+      <div class="metric-sub">S&amp;P vs 1Y avg: {{ "%+.1f%%"|format(brief.regime.get('spx_vs_200d_pct')) if brief.regime.get('spx_vs_200d_pct') is not none else "—" }}</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Unusual moves</div>
+      <div class="metric-val">{{ brief.macro_shocks | length }}</div>
+      <div class="metric-sub">Beyond 2&times; normal swing</div>
+    </div>
+  </section>
+
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:18px;" class="no-print">
+    <a href="#watchlist" class="chip js-watchlist-filter">&#9733; My Watchlist (<span class="js-watchlist-count">0</span>)</a>
+    <a href="/dossiers" class="text-link" style="font-size:13px; margin-left:6px;">All company impacts {{ icon('arrow-right', 13) }}</a>
+  </div>
+
+  <!-- 1. TOP FRESH COMPANY IMPACTS -->
+  <section style="margin-bottom:28px;" aria-label="Companies to watch">
+    <div class="section-label" style="margin-top:4px;"><span>1. Fresh company impacts</span></div>
+
+    <div id="watchlistEmptyNotice" class="empty-state-card" style="display:none; margin-bottom:12px;">
+      <h3>None of these companies are in your watchlist</h3>
+      <p>Star any company (&#9734;) across Causal Lab to filter your brief.</p>
+    </div>
+
+    {% if not brief.top_dossiers %}
+    <div class="empty-state-card">
+      <h3>No fresh company alerts right now</h3>
+      <p>We only list companies here when a news driver has not already moved the stock.</p>
+      <a href="/dossiers" class="btn sm">Browse all company impacts</a>
+    </div>
+    {% else %}
+      <div class="editorial-feed">
+      {% for d in brief.top_dossiers %}
+      {% set d_cls = 'up' if d.direction == 'TAILWIND' else ('down' if d.direction == 'HEADWIND' else 'mixed') %}
+      {% set d_arr = '▲' if d.direction == 'TAILWIND' else ('▼' if d.direction == 'HEADWIND' else '◆') %}
+      <article class="event-row" data-watch-tickers="{{ d.ticker }}">
+        <div class="event-meta">
+          <a href="/companies/{{ d.ticker }}" style="font-weight:700; color:var(--text);">{{ d.ticker }}</a>
+          <span>&middot; {{ d.hub | human_hub }}</span>
+          <span class="dir-pill {{ d_cls }}"><span aria-hidden="true">{{ d_arr }}</span> {{ d.direction | human_dir }}</span>
+          <span>&middot; {{ d.priced_in_status | human_fresh }}</span>
+          <button type="button" class="star-btn js-star-btn" data-ticker="{{ d.ticker }}" aria-label="Star {{ d.ticker }}" style="margin-left:auto;">&#9734;</button>
+        </div>
+        <h3 style="margin:0 0 6px; font-size:17px; font-weight:600; line-height:1.35;">
+          <a href="/dossiers/{{ d.id }}">{{ d.company_name }} &mdash; {{ d.headline }}</a>
+        </h3>
+        <div class="muted" style="font-size:13.5px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span>
+            Driver: <strong style="color:var(--text);">{{ d.primary_mechanism | human_mech }}</strong>
+            &middot; Match strength: <strong style="color:var(--text);">{{ d.match_confidence | match_strength }}</strong>
+            <span class="tip-icon" tabindex="0" data-tip="{{ d.match_confidence | match_strength_tip }}">?</span>
+          </span>
+          <a href="/dossiers/{{ d.id }}" class="text-link" style="font-size:13px;">Read explanation {{ icon('arrow-right', 13) }}</a>
+        </div>
+      </article>
+      {% endfor %}
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- 2. UNUSUAL MOVES -->
+  <section style="margin-bottom:28px;" aria-label="Unusual global moves">
+    <div class="section-label">
+      <span>2. Unusual global moves</span>
+      <a href="/macro" class="text-link no-print" style="font-size:12.5px; text-transform:none; letter-spacing:0;">All markets {{ icon('arrow-right', 13) }}</a>
+    </div>
+    {% if not brief.macro_shocks %}
+    <div class="empty-state-card" style="padding:18px;">
+      <p>No major commodity, currency, rate, or stock index moved beyond 2&times; its normal daily swing.</p>
+    </div>
+    {% else %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th data-sortable>Market / Asset</th>
+            <th class="num" data-sortable>Latest</th>
+            <th class="num" data-sortable>1-Day Move</th>
+            <th class="num" data-sortable>5-Day Move</th>
+            <th class="num" data-sortable>Swing Size</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in brief.macro_shocks %}
+          <tr>
+            <td><strong>{{ s.label }}</strong></td>
+            <td class="num" data-sort="{{ s.value }}">{{ s.value | fmt_num(2) }} {{ s.unit }}</td>
+            <td class="num" data-sort="{{ s.change_1d_pct }}">
+              <span class="dir-pill {% if s.change_1d_pct >= 0 %}up{% else %}down{% endif %}">
+                <span aria-hidden="true">{{ '▲' if s.change_1d_pct >= 0 else '▼' }}</span> {{ "%.2f%%"|format(s.change_1d_pct | abs) }}
+              </span>
+            </td>
+            <td class="num" data-sort="{{ s.change_5d_pct if s.change_5d_pct is not none else 0 }}">{{ "%+.2f%%"|format(s.change_5d_pct) if s.change_5d_pct is not none else "—" }}</td>
+            <td class="num" data-sort="{{ s.zscore_20d | abs }}">{{ "%.1f"|format(s.zscore_20d | abs) }}&times; normal</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- 3. EARNINGS & EXECUTIVE BUYS -->
+  <section class="grid-equal-2" aria-label="Earnings and executive buys">
+    <div>
+      <div class="section-label" style="margin-top:0;">
+        <span>3. Upcoming earnings (7 days)</span>
+        <span class="tip-icon" tabindex="0" data-tip="Earnings announcements can move a stock sharply regardless of outside news.">?</span>
+      </div>
+      {% if not brief.earnings_warnings %}
+        <p class="muted" style="font-size:14px; margin:0; padding:12px 0; border-top:1px solid var(--line);">No tracked companies scheduled to report earnings this week.</p>
+      {% else %}
+        <div class="editorial-feed">
+        {% for ew in brief.earnings_warnings %}
+        <div style="border-bottom:1px solid var(--line); padding:9px 0; display:flex; justify-content:space-between; align-items:center;" data-watch-tickers="{{ ew.ticker }}">
+          <span style="display:inline-flex; align-items:center; gap:6px;">
+            <button type="button" class="star-btn js-star-btn" data-ticker="{{ ew.ticker }}" aria-label="Star {{ ew.ticker }}">&#9734;</button>
+            <a href="/companies/{{ ew.ticker }}" style="font-weight:600; text-decoration:underline;">{{ ew.ticker }}</a>
+          </span>
+          <span class="muted" style="font-size:13px;">{{ ew.earnings_date }}</span>
+        </div>
+        {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+
+    <div>
+      <div class="section-label" style="margin-top:0;">
+        <span>4. Executives buying own stock</span>
+        <a href="/filings" class="text-link no-print" style="font-size:12px; text-transform:none; letter-spacing:0;">Filings {{ icon('arrow-right', 12) }}</a>
+      </div>
+      {% if not brief.insider_buys %}
+        <p class="muted" style="font-size:14px; margin:0; padding:12px 0; border-top:1px solid var(--line);">No recent open-market executive purchases logged.</p>
+      {% else %}
+        <div class="editorial-feed">
+        {% for ib in brief.insider_buys %}
+        <div style="border-bottom:1px solid var(--line); padding:9px 0;" data-watch-tickers="{{ ib.ticker }}">
+          <div style="display:flex; align-items:center; gap:6px; font-weight:600; font-size:13.5px;">
+            <button type="button" class="star-btn js-star-btn" data-ticker="{{ ib.ticker }}" aria-label="Star {{ ib.ticker }}">&#9734;</button>
+            <a href="/companies/{{ ib.ticker }}" style="text-decoration:underline;">{{ ib.ticker }}</a>
+            <span>&middot; {{ ib.insider_name }}</span>
+          </div>
+          <div class="muted" style="font-size:12px; margin-top:2px; padding-left:28px;">{{ ib.tx_date }} &middot; {{ ib.shares | fmt_num }} shares</div>
+        </div>
+        {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+  </section>
+
+</div>
+{% endblock %}

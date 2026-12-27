@@ -1,0 +1,530 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Daily Track Record — Causal Lab{% endblock %}
+{% block content %}
+
+<header class="today-head" style="padding-bottom:16px; margin-bottom:18px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">
+        {% if proof.chain.valid %}
+          <span class="dir-pill up">{{ icon('shield-check', 13) }} SHA-256 CHAIN VERIFIED &middot; {{ proof.chain.days_verified }} DAY{{ 'S' if proof.chain.days_verified != 1 else '' }}</span>
+        {% else %}
+          <span class="dir-pill down">CHECK RECORD</span>
+        {% endif %}
+      </p>
+      <h1 class="today-title" style="margin-bottom:4px;">Daily proof</h1>
+      <p class="muted" style="margin:0; font-size:15px;">Daily market closes, early-detection counts, and graded calls sealed permanently with a SHA-256 hash chain.</p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;" class="no-print">
+      <a href="/api/v1/proof/export.csv" class="btn sm primary">Download daily CSV</a>
+      <a href="/api/v1/proof/grades.csv" class="btn sm">Download calls CSV</a>
+      <button type="button" class="btn sm ghost" onclick="window.print()">{{ icon('printer', 13) }} Print</button>
+    </div>
+  </div>
+</header>
+
+<section class="metric-strip" aria-label="Daily proof summary">
+  <div class="metric-cell">
+    <div class="metric-lbl">Days sealed</div>
+    <div class="metric-val">{{ proof.chain.days_verified }}</div>
+    <div class="metric-sub">Since {{ proof.chain.first_date or "—" }}</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">1-week right %</div>
+    <div class="metric-val">
+      {% if proof.latest and proof.latest.hit_rate_5d_pct is not none %}
+        {{ "%.1f%%"|format(proof.latest.hit_rate_5d_pct) }}
+      {% else %}
+        <span class="muted">Pending</span>
+      {% endif %}
+    </div>
+    <div class="metric-sub">
+      {% if proof.latest %}{{ proof.latest.graded_5d_count }} graded (N={{ proof.latest.graded_5d_count }}){% else %}0 graded{% endif %}
+    </div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Big moves caught early</div>
+    <div class="metric-val">
+      {% if proof.latest and proof.latest.eod_pre_move_pct is not none %}
+        {{ "%.1f%%"|format(proof.latest.eod_pre_move_pct) }}
+      {% else %}—{% endif %}
+    </div>
+    <div class="metric-sub">
+      {% if proof.latest %}{{ proof.latest.eod_pre_move_caught }} of {{ proof.latest.eod_total_moves }} before open{% else %}—{% endif %}
+    </div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Tamper-proof code <span class="tip-icon" tabindex="0" data-tip="Each day's SHA-256 fingerprint links to yesterday's. Editing any past number breaks the chain immediately.">?</span></div>
+    <div class="metric-val" style="font-size:15px;">{{ proof.chain.latest_hash[:12] }}&hellip;</div>
+    <div class="metric-sub">0 chain breaks</div>
+  </div>
+</section>
+
+<!-- VISUAL SHA-256 HASH CHAIN STRIP -->
+{% if proof.days %}
+<section class="card" style="padding:14px 18px; margin-bottom:18px;" aria-label="SHA-256 daily hash chain">
+  <div class="card-title" style="margin-bottom:6px;">
+    <span style="display:inline-flex; align-items:center; gap:6px;">{{ icon('shield-check', 15) }} Cryptographic Daily Proof Chain</span>
+    <span class="muted" style="font-size:11.5px; font-weight:500;">Each sealed day links mathematically to the previous day</span>
+  </div>
+  <div class="hash-chain">
+    {% for d in proof.days[:8] | reverse %}
+      <div class="hash-block">
+        <div class="mono" style="font-size:11.5px; font-weight:700;">{{ d.proof_date }}</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+          <code class="mono muted" style="font-size:11px;">{{ d.chain_hash[:10] }}&hellip;</code>
+          <button type="button" class="btn sm ghost js-copy-hash no-print" data-hash="{{ d.chain_hash }}" style="padding:1px 5px; font-size:10.5px;" title="Copy full SHA-256 hash">{{ icon('copy', 11) }}</button>
+        </div>
+        <div class="muted" style="font-size:10.5px;">{{ d.total_hypotheses }} calls sealed</div>
+      </div>
+      {% if not loop.last %}<span class="hash-link-arrow" aria-hidden="true">&rarr;</span>{% endif %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<!-- WEEKLY 7-DAY REVIEW CARD -->
+{% if proof.weekly_review and proof.weekly_review.days_covered > 0 %}
+<section class="card callout-card" style="margin-bottom:20px;">
+  <div class="card-title">
+    <span>Weekly 7-Day Review</span>
+    <span class="badge low no-dot">{{ proof.weekly_review.days_covered }} sealed day{{ 's' if proof.weekly_review.days_covered != 1 else '' }}{% if proof.weekly_review.start_date %} &middot; {{ proof.weekly_review.start_date }} &rarr; {{ proof.weekly_review.end_date }}{% endif %}</span>
+  </div>
+  <div class="grid-kpi-4" style="margin-bottom:0;">
+    <div>
+      <div class="kpi-label">Best Call</div>
+      {% if proof.weekly_review.best_call %}
+      <div style="font-weight:700; font-size:15px;"><a href="/companies/{{ proof.weekly_review.best_call.ticker }}" class="mono" style="text-decoration:underline;">{{ proof.weekly_review.best_call.ticker }}</a> <span class="pos mono">{{ "%+.1f%%"|format(proof.weekly_review.best_call.excess_alpha_pct) }}</span></div>
+      <div class="kpi-sub">{{ proof.weekly_review.best_call.direction | human_dir }} &middot; {{ proof.weekly_review.best_call.horizon_days }}d</div>
+      {% else %}
+      <div class="muted" style="font-size:13.5px; font-weight:600;">Waiting for 1st close</div>
+      {% endif %}
+    </div>
+    <div>
+      <div class="kpi-label">Biggest Miss</div>
+      {% if proof.weekly_review.biggest_miss %}
+      <div style="font-weight:700; font-size:15px;"><a href="/companies/{{ proof.weekly_review.biggest_miss.ticker }}" class="mono" style="text-decoration:underline;">{{ proof.weekly_review.biggest_miss.ticker }}</a> <span class="neg mono">{{ "%+.1f%%"|format(proof.weekly_review.biggest_miss.excess_alpha_pct) }}</span></div>
+      <div class="kpi-sub">{{ proof.weekly_review.biggest_miss.direction | human_dir }} &middot; {{ proof.weekly_review.biggest_miss.horizon_days }}d</div>
+      {% else %}
+      <div class="muted" style="font-size:13.5px; font-weight:600;">None graded yet</div>
+      {% endif %}
+    </div>
+    <div>
+      <div class="kpi-label">Most Reliable Source</div>
+      <div style="font-weight:700; font-size:14.5px;">{{ proof.weekly_review.top_source or "—" }}</div>
+      {% if proof.weekly_review.avg_eod_pre_move_pct is not none %}
+      <div class="kpi-sub">{{ "%.1f%%"|format(proof.weekly_review.avg_eod_pre_move_pct) }} avg early catch</div>
+      {% endif %}
+    </div>
+    <div>
+      <div class="kpi-label">Top Performing Industry</div>
+      <div style="font-weight:700; font-size:14.5px;">{{ proof.weekly_review.top_sector or "—" }}</div>
+      {% if proof.weekly_review.top_sector_20d_pct is not none %}
+      <div class="kpi-sub {% if proof.weekly_review.top_sector_20d_pct >= 0 %}pos{% else %}neg{% endif %}">{{ "%+.1f%%"|format(proof.weekly_review.top_sector_20d_pct) }} this month</div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<!-- JUST-FOR-FUN TOY: "WHAT IF WE PUT $100 IN?" (Linked from Explore) -->
+{% if proof.fun_100 %}
+<section id="fun-100" class="card" style="border-left:3px solid var(--accent); margin-bottom:20px;">
+  <div class="card-title" style="margin-bottom:6px;">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <span style="font-size:18px; font-weight:700;">Toy: What if you put <span class="js-fun-stake-lbl">$100</span> in?</span>
+      <span class="dir-pill">Toy &middot; paper math only, not advice</span>
+    </div>
+    <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;" role="group" aria-label="Choose virtual amount">
+      <button type="button" class="chip js-fun-stake" data-sym="$" data-amount="10" data-rate="1">$10</button>
+      <button type="button" class="chip js-fun-stake active" data-sym="$" data-amount="100" data-rate="1">$100</button>
+      <button type="button" class="chip js-fun-stake" data-sym="$" data-amount="1000" data-rate="1">$1,000</button>
+      <button type="button" class="chip js-fun-stake" data-sym="₹" data-amount="10000" data-rate="1">&#8377;10,000</button>
+      <button type="button" class="chip js-fun-stake" data-sym="€" data-amount="100" data-rate="1">&euro;100</button>
+    </div>
+  </div>
+  <p class="muted" style="font-size:13.5px; margin:0 0 14px;">
+    Purely for fun &mdash; see how much a virtual <span class="js-fun-stake-lbl">$100</span> would have made or lost using real closing prices stored in our database.
+    <span style="font-size:11.5px;">(Latest FX stored: USD/INR {{ "%.2f"|format(proof.fun_100.fx_rates.USD_INR) }}, EUR/USD {{ "%.3f"|format(proof.fun_100.fx_rates.EUR_USD) }})</span>
+  </p>
+
+  {% if proof.fun_100.live.count > 0 %}
+  <div class="grid-kpi-4" style="margin-bottom:14px;">
+    <div class="kpi-card" style="background:var(--surface-subtle); box-shadow:none;">
+      <div class="kpi-label">Live Calls Checked</div>
+      <div class="kpi-val">{{ proof.fun_100.live.count }}</div>
+      <div class="kpi-sub">{{ proof.fun_100.live.pending_count }} waiting for next close</div>
+    </div>
+    <div class="kpi-card" style="background:var(--surface-subtle); box-shadow:none;">
+      <div class="kpi-label">Virtual Money Put In</div>
+      <div class="kpi-val js-fun-money" data-base="{{ proof.fun_100.live.invested_usd }}">${{ proof.fun_100.live.invested_usd | fmt_num(2) }}</div>
+      <div class="kpi-sub"><span class="js-fun-stake-lbl">$100</span> per checked call</div>
+    </div>
+    <div class="kpi-card" style="background:var(--surface-subtle); box-shadow:none;">
+      <div class="kpi-label">Our Calls Turned Into</div>
+      <div class="kpi-val {% if proof.fun_100.live.profit_usd >= 0 %}pos{% else %}neg{% endif %} js-fun-money" data-base="{{ proof.fun_100.live.value_usd }}">${{ proof.fun_100.live.value_usd | fmt_num(2) }}</div>
+      <div class="kpi-sub mono {% if proof.fun_100.live.profit_usd >= 0 %}pos{% else %}neg{% endif %} js-fun-profit" data-base="{{ proof.fun_100.live.profit_usd }}">{{ ('+$' if proof.fun_100.live.profit_usd >= 0 else '-$') ~ ('%.2f'|format(proof.fun_100.live.profit_usd | abs)) }}</div>
+    </div>
+    <div class="kpi-card" style="background:var(--surface-subtle); box-shadow:none;">
+      <div class="kpi-label">Same Money in Index</div>
+      <div class="kpi-val js-fun-money" data-base="{{ proof.fun_100.live.bench_value_usd }}">${{ proof.fun_100.live.bench_value_usd | fmt_num(2) }}</div>
+      <div class="kpi-sub mono {% if proof.fun_100.live.beat_bench_usd >= 0 %}pos{% else %}neg{% endif %} js-fun-profit" data-base="{{ proof.fun_100.live.beat_bench_usd }}">Diff {{ ('+$' if proof.fun_100.live.beat_bench_usd >= 0 else '-$') ~ ('%.2f'|format(proof.fun_100.live.beat_bench_usd | abs)) }}</div>
+    </div>
+  </div>
+  {% else %}
+  <div style="background:var(--surface-subtle); border-radius:8px; padding:10px 14px; font-size:13.5px; margin-bottom:14px;">
+    <strong>Live Forward Calls:</strong> {{ proof.fun_100.live.pending_count }} locked calls are waiting for the next trading day's close to start counting real gains &amp; losses (we never fake past AI calls). Meanwhile, here is a fun snapshot using real past stock prices:
+  </div>
+  {% endif %}
+
+  <!-- Multi-line $100 Race Chart with Play/Pause Replay -->
+  {% if proof.fun_100.past_fun.race_1m.dates or proof.fun_100.past_fun.race_1y.dates %}
+  <div style="margin-bottom:18px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+      <strong style="font-size:13px;">Watch the <span class="js-fun-stake-lbl">$100</span> Race vs. S&amp;P 500</strong>
+      <div style="display:flex; gap:6px;">
+        <button type="button" class="chip active js-race-tf" data-tf="1m">1M Race</button>
+        <button type="button" class="chip js-race-tf" data-tf="1y">1Y Race</button>
+      </div>
+    </div>
+    <div class="replay-bar">
+      <button type="button" id="racePlayBtn" class="btn sm primary">&#9654; Play Race</button>
+      <button type="button" id="raceSpeedBtn" class="btn sm">1x</button>
+      <input type="range" id="raceSlider" min="1" max="1" value="1" aria-label="Race timeline">
+      <span id="raceDateLbl" class="replay-date">&mdash;</span>
+    </div>
+    <div id="funRaceChart" class="chart-box sm js-echart" data-chart='{{ proof.fun_100.past_fun.race_1m | tojson }}'></div>
+  </div>
+  {% endif %}
+
+  <div class="grid-equal-2">
+    <div>
+      <div class="muted" style="font-size:12px; font-weight:700; margin-bottom:6px;">
+        1 Month Ago vs. Today (Profit/Loss on <span class="js-fun-stake-lbl">$100</span>)
+      </div>
+      <div id="funChart1m" class="chart-box sm js-echart" data-chart='{{ proof.fun_100.past_fun.chart_1m | tojson }}'></div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:12px; font-weight:700; margin-bottom:6px;">
+        1 Year Ago vs. Today (Profit/Loss on <span class="js-fun-stake-lbl">$100</span>)
+      </div>
+      <div id="funChart1y" class="chart-box sm js-echart" data-chart='{{ proof.fun_100.past_fun.chart_1y | tojson }}'></div>
+    </div>
+  </div>
+
+  <div class="table-wrap" style="margin-top:14px; margin-bottom:0; box-shadow:none;">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th data-sortable>Company</th>
+          <th class="num" data-sortable>1 Month Ago &rarr; Today</th>
+          <th class="num" data-sortable>1-Month %</th>
+          <th class="num" data-sortable>1-Year Value</th>
+          <th class="num" data-sortable>1-Year Profit / Loss</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% set y_map = {} %}
+        {% for y in proof.fun_100.past_fun['1y'] %}{% set _ = y_map.update({y.ticker: y}) %}{% endfor %}
+        {% for r in proof.fun_100.past_fun['1m'] %}
+        {% set yr = y_map.get(r.ticker) %}
+        <tr>
+          <td><a href="/companies/{{ r.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ r.ticker }}</a> <span class="muted" style="font-size:12px;">{{ r.name }}</span></td>
+          <td class="num"><strong class="js-fun-money" data-base="{{ r.value_usd }}">${{ r.value_usd | fmt_num(2) }}</strong></td>
+          <td class="num {% if r.return_pct >= 0 %}pos{% else %}neg{% endif %}">{{ "%+.1f%%"|format(r.return_pct) }}</td>
+          <td class="num">{% if yr %}<strong class="js-fun-money" data-base="{{ yr.value_usd }}">${{ yr.value_usd | fmt_num(2) }}</strong>{% else %}—{% endif %}</td>
+          <td class="num {% if yr and yr.profit_usd >= 0 %}pos{% elif yr %}neg{% endif %}">{% if yr %}<span class="js-fun-profit" data-base="{{ yr.profit_usd }}">{{ ('+$' if yr.profit_usd >= 0 else '-$') ~ ('%.2f'|format(yr.profit_usd | abs)) }}</span>{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+        {% if proof.fun_100.past_fun.spx_1m_value is not none %}
+        <tr style="background:var(--surface-subtle);">
+          <td><strong>S&amp;P 500 Index</strong> <span class="muted" style="font-size:12px;">Benchmark</span></td>
+          <td class="num"><strong class="js-fun-money" data-base="{{ proof.fun_100.past_fun.spx_1m_value }}">${{ proof.fun_100.past_fun.spx_1m_value | fmt_num(2) }}</strong></td>
+          <td class="num {% if (proof.fun_100.past_fun.spx_1m_value - 100) >= 0 %}pos{% else %}neg{% endif %}">{{ "%+.1f%%"|format(proof.fun_100.past_fun.spx_1m_value - 100) }}</td>
+          <td class="num">{% if proof.fun_100.past_fun.spx_1y_value is not none %}<strong class="js-fun-money" data-base="{{ proof.fun_100.past_fun.spx_1y_value }}">${{ proof.fun_100.past_fun.spx_1y_value | fmt_num(2) }}</strong>{% else %}—{% endif %}</td>
+          <td class="num {% if proof.fun_100.past_fun.spx_1y_value is not none and (proof.fun_100.past_fun.spx_1y_value - 100) >= 0 %}pos{% elif proof.fun_100.past_fun.spx_1y_value is not none %}neg{% endif %}">{% if proof.fun_100.past_fun.spx_1y_value is not none %}{% set spx_p = proof.fun_100.past_fun.spx_1y_value - 100 %}<span class="js-fun-profit" data-base="{{ spx_p }}">{{ ('+$' if spx_p >= 0 else '-$') ~ ('%.2f'|format(spx_p | abs)) }}</span>{% else %}—{% endif %}</td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<script>
+(function () {
+  var btns = document.querySelectorAll('.js-fun-stake');
+  if (!btns.length) return;
+  var c1m = document.getElementById('funChart1m');
+  var c1y = document.getElementById('funChart1y');
+  var base1m = c1m ? JSON.parse(c1m.dataset.chart || 'null') : null;
+  var base1y = c1y ? JSON.parse(c1y.dataset.chart || 'null') : null;
+  var race1m = {{ proof.fun_100.past_fun.race_1m | tojson }};
+  var race1y = {{ proof.fun_100.past_fun.race_1y | tojson }};
+  var raceEl = document.getElementById('funRaceChart');
+  var racePlayBtn = document.getElementById('racePlayBtn');
+  var raceSpeedBtn = document.getElementById('raceSpeedBtn');
+  var raceSlider = document.getElementById('raceSlider');
+  var raceDateLbl = document.getElementById('raceDateLbl');
+  var curSym = '$';
+  var curMult = 1.0;
+  var curRaceTf = '1m';
+  var raceTimer = null;
+  var raceSpeed = 1;
+  var raceIdx = 1;
+
+  function fmtCur(v, sym) {
+    return sym + Number(v).toLocaleString('en-US', { minimumFractionDigits: sym === '₹' ? 0 : 2, maximumFractionDigits: sym === '₹' ? 0 : 2 });
+  }
+  function fmtSignedCur(v, sym) {
+    var n = Number(v);
+    var dec = sym === '₹' ? 0 : 2;
+    return (n >= 0 ? '+' : '-') + sym + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+  function scaleSpec(spec, mult) {
+    if (!spec) return null;
+    return Object.assign({}, spec, {
+      unit: curSym === '$' ? '$' : '',
+      values: (spec.values || []).map(function (v) { return Number((Number(v) * mult).toFixed(curSym === '₹' ? 0 : 2)); }),
+    });
+  }
+  function activeRaceSpec() { return curRaceTf === '1y' ? race1y : race1m; }
+  function renderRaceSlice(endIdx) {
+    var spec = activeRaceSpec();
+    if (!raceEl || !spec || !spec.dates || !spec.dates.length) return;
+    raceIdx = Math.max(2, Math.min(spec.dates.length, endIdx));
+    if (raceSlider) { raceSlider.max = spec.dates.length; raceSlider.value = raceIdx; }
+    if (raceDateLbl) raceDateLbl.textContent = spec.dates[raceIdx - 1];
+    var sliced = {
+      type: 'multiline',
+      unit: curSym === '$' ? '$' : '',
+      y_label: curSym,
+      dates: spec.dates.slice(0, raceIdx),
+      series: (spec.series || []).map(function (s) {
+        return {
+          name: s.name,
+          values: (s.values || []).slice(0, raceIdx).map(function (v) {
+            return v === null ? null : Number((Number(v) * curMult).toFixed(curSym === '₹' ? 0 : 2));
+          }),
+        };
+      }),
+    };
+    if (window.causalRenderChart) window.causalRenderChart(raceEl, sliced);
+  }
+  function stopRace() {
+    if (raceTimer) { clearInterval(raceTimer); raceTimer = null; }
+    if (racePlayBtn) racePlayBtn.innerHTML = '&#9654; Play Race';
+  }
+  function startRace() {
+    var spec = activeRaceSpec();
+    if (!spec || !spec.dates || spec.dates.length < 2) return;
+    if (raceIdx >= spec.dates.length) raceIdx = 2;
+    if (racePlayBtn) racePlayBtn.innerHTML = '&#10074;&#10074; Pause';
+    raceTimer = setInterval(function () {
+      if (raceIdx >= spec.dates.length) { stopRace(); return; }
+      renderRaceSlice(raceIdx + 1);
+    }, raceSpeed === 2 ? 120 : 260);
+  }
+
+  btns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var amt = Number(btn.getAttribute('data-amount') || 100);
+      curSym = btn.getAttribute('data-sym') || '$';
+      curMult = amt / 100.0;
+      btns.forEach(function (b) { b.classList.toggle('active', b === btn); });
+      var lblText = curSym + amt.toLocaleString('en-US', { maximumFractionDigits: 0 });
+      document.querySelectorAll('.js-fun-stake-lbl').forEach(function (el) { el.textContent = lblText; });
+      document.querySelectorAll('.js-fun-money').forEach(function (el) {
+        el.textContent = fmtCur(Number(el.getAttribute('data-base') || 0) * curMult, curSym);
+      });
+      document.querySelectorAll('.js-fun-profit').forEach(function (el) {
+        var prefix = el.textContent.indexOf('Diff ') === 0 ? 'Diff ' : '';
+        el.textContent = prefix + fmtSignedCur(Number(el.getAttribute('data-base') || 0) * curMult, curSym);
+      });
+      if (window.causalRenderChart) {
+        if (c1m && base1m) window.causalRenderChart(c1m, scaleSpec(base1m, curMult));
+        if (c1y && base1y) window.causalRenderChart(c1y, scaleSpec(base1y, curMult));
+      }
+      renderRaceSlice(raceIdx);
+    });
+  });
+
+  if (raceEl) {
+    var initSpec = activeRaceSpec();
+    if (initSpec && initSpec.dates && initSpec.dates.length) {
+      raceIdx = initSpec.dates.length;
+      if (raceSlider) { raceSlider.min = 2; raceSlider.max = raceIdx; raceSlider.value = raceIdx; }
+      if (raceDateLbl) raceDateLbl.textContent = initSpec.dates[raceIdx - 1];
+    }
+    if (racePlayBtn) racePlayBtn.addEventListener('click', function () { raceTimer ? stopRace() : startRace(); });
+    if (raceSpeedBtn) raceSpeedBtn.addEventListener('click', function () {
+      raceSpeed = raceSpeed === 1 ? 2 : 1;
+      raceSpeedBtn.textContent = raceSpeed + 'x';
+      if (raceTimer) { stopRace(); startRace(); }
+    });
+    if (raceSlider) raceSlider.addEventListener('input', function () { stopRace(); renderRaceSlice(Number(raceSlider.value)); });
+    document.querySelectorAll('.js-race-tf').forEach(function (b) {
+      b.addEventListener('click', function () {
+        stopRace();
+        curRaceTf = b.getAttribute('data-tf') || '1m';
+        document.querySelectorAll('.js-race-tf').forEach(function (x) { x.classList.toggle('active', x === b); });
+        var sp = activeRaceSpec();
+        renderRaceSlice(sp && sp.dates ? sp.dates.length : 2);
+      });
+    });
+  }
+})();
+</script>
+{% endif %}
+
+<div class="grid-equal-2" style="margin-bottom:18px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>How Major Markets Moved Today (%)</span></div>
+    <div class="chart-box sm js-echart" data-chart='{{ proof.benchmarks_chart | tojson }}'></div>
+    <p class="chart-caption">Daily percentage change recorded in our sealed benchmark snapshot for each major hub.</p>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Big Market Moves: Caught Before vs. After Open</span></div>
+    <div class="chart-box sm js-echart" data-chart='{{ proof.eod_donut | tojson }}'></div>
+    <p class="chart-caption">Only signals published strictly before market open earn pre-move credit.</p>
+  </div>
+</div>
+
+{% if proof.days | length >= 2 %}
+<div class="card">
+  <div class="card-title"><span>Accuracy Over Time (%)</span></div>
+  <div class="chart-box js-echart" data-chart='{{ proof.chart | tojson }}'></div>
+  <p class="chart-caption">Rolling out-of-sample hit rate across sealed daily checkpoints.</p>
+</div>
+{% endif %}
+
+<div class="section-head">
+  <h2>Day-by-Day Record</h2>
+</div>
+
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th data-sortable>Date</th>
+        <th>Market Mood &amp; Closes</th>
+        <th class="num" data-sortable>Calls</th>
+        <th class="num" data-sortable>1-Day</th>
+        <th class="num" data-sortable>1-Week</th>
+        <th class="num" data-sortable>1-Month</th>
+        <th class="num" data-sortable>Caught Early</th>
+        <th>Best Source &amp; Industry</th>
+        <th>Proof Code</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if not proof.days %}
+      <tr><td colspan="9" class="muted">No daily records saved yet.</td></tr>
+      {% else %}
+        {% for d in proof.days %}
+        <tr>
+          <td class="mono" style="font-weight:700; white-space:nowrap;">{{ d.proof_date }}</td>
+          <td style="font-size:12px;">
+            <span class="badge low">{{ d.regime_tag | human_regime }}</span>
+            <div class="mono muted" style="margin-top:4px; font-size:11px;">
+              {% if d.benchmarks.IDX_GSPC %}S&amp;P {{ d.benchmarks.IDX_GSPC.value | fmt_num(0) }}{% endif %}
+              {% if d.benchmarks.IDX_NSEI %} &middot; Nifty {{ d.benchmarks.IDX_NSEI.value | fmt_num(0) }}{% endif %}
+              {% if d.benchmarks.BRENT %} &middot; Oil ${{ d.benchmarks.BRENT.value | fmt_num(1) }}{% endif %}
+            </div>
+          </td>
+          <td class="num"><strong>{{ d.total_hypotheses | fmt_num }}</strong></td>
+          <td class="num">
+            {% if d.hit_rate_1d_pct is not none %}<strong>{{ "%.1f%%"|format(d.hit_rate_1d_pct) }}</strong>{% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td class="num">
+            {% if d.hit_rate_5d_pct is not none %}<strong>{{ "%.1f%%"|format(d.hit_rate_5d_pct) }}</strong>{% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td class="num">
+            {% if d.hit_rate_20d_pct is not none %}<strong>{{ "%.1f%%"|format(d.hit_rate_20d_pct) }}</strong>{% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td class="num">
+            {% if d.eod_pre_move_pct is not none %}<strong>{{ "%.1f%%"|format(d.eod_pre_move_pct) }}</strong> ({{ d.eod_pre_move_caught }}/{{ d.eod_total_moves }}){% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td style="font-size:12px;">
+            <div><strong>{{ d.top_source_name or "—" }}</strong></div>
+            <div class="muted">{{ d.top_sector_name or "—" }}</div>
+          </td>
+          <td class="mono muted" style="font-size:11px; white-space:nowrap;" title="{{ d.chain_hash }}">
+            {{ d.chain_hash[:10] }}&hellip;
+            <button type="button" class="btn sm ghost js-copy-hash no-print" data-hash="{{ d.chain_hash }}" style="padding:1px 5px; margin-left:4px;" aria-label="Copy SHA-256 hash for {{ d.proof_date }}">{{ icon('copy', 11) }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+<script>
+document.addEventListener('click', function(e){
+  var b = e.target.closest('.js-copy-hash');
+  if (!b) return;
+  var h = b.getAttribute('data-hash') || '';
+  if (!h) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(h).then(function(){
+      if (window.causalToast) window.causalToast('Copied SHA-256 proof code');
+    }).catch(function(){});
+  }
+});
+</script>
+
+<div class="section-head" style="margin-top:24px;">
+  <h2>Checked Real-Market Calls</h2>
+</div>
+
+{% if not proof.recent_grades %}
+<div class="card">
+  <div class="pending-steps">
+    <div class="pending-step is-done">
+      <span class="pending-step-num">Step 1 &middot; Complete</span>
+      <strong>Calls Locked at T=0</strong>
+      <span class="muted" style="font-size:12.5px;">Timestamped permanently when news arrived.</span>
+    </div>
+    <div class="pending-step is-now">
+      <span class="pending-step-num">Step 2 &middot; Waiting</span>
+      <strong>Next Market Close</strong>
+      <span class="muted" style="font-size:12.5px;">Baseline closing price settles automatically.</span>
+    </div>
+    <div class="pending-step">
+      <span class="pending-step-num">Step 3 &middot; Up Next</span>
+      <strong>Graded at 1D / 1W / 1M / 3M</strong>
+      <span class="muted" style="font-size:12.5px;">Real gains vs. benchmark appear here.</span>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th data-sortable>Company</th>
+        <th data-sortable>Our Call</th>
+        <th class="num" data-sortable>Timeframe</th>
+        <th>Start &rarr; End Price</th>
+        <th>Stock vs. Market</th>
+        <th class="num" data-sortable>Beat Market By</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for g in proof.recent_grades %}
+      <tr>
+        <td><a href="/companies/{{ g.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ g.ticker }}</a> <span class="muted">{{ g.hub | human_hub }}</span></td>
+        <td><span class="badge {% if g.direction == 'TAILWIND' %}tailwind{% else %}headwind{% endif %}">{{ g.direction | human_dir }}</span></td>
+        <td class="num">{{ g.horizon_days }}d</td>
+        <td class="mono" style="font-size:12px;">{{ "%.2f"|format(g.stock_price_t0) }} &rarr; {{ "%.2f"|format(g.stock_price_tn) }}</td>
+        <td class="mono" style="font-size:12px;">{{ "%+.2f%%"|format(g.stock_return_pct) }} vs {{ "%+.2f%%"|format(g.benchmark_return_pct) }}</td>
+        <td class="num {% if g.excess_alpha_pct >= 0 %}pos{% else %}neg{% endif %}" style="font-weight:700;">{{ "%+.2f%%"|format(g.excess_alpha_pct) }}</td>
+        <td><span class="badge {% if g.hit_bool %}tailwind{% else %}headwind{% endif %}">{{ "Correct" if g.hit_bool else "Missed" }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% endblock %}

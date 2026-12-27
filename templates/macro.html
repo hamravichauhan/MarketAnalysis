@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Global Markets — Causal Lab{% endblock %}
+{% block content %}
+
+{% set shock_items = [] %}
+{% for m in snapshot %}
+  {% if m.zscore_20d is not none and (m.zscore_20d >= 2.0 or m.zscore_20d <= -2.0) %}
+    {% set _ = shock_items.append(m) %}
+  {% endif %}
+{% endfor %}
+
+<section class="today-head">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+    <div>
+      <h1>Global markets</h1>
+      <p class="today-answer">
+        {% if shock_items %}
+          <strong>{{ shock_items | length }} unusual swing{{ 's' if (shock_items | length) != 1 else '' }}</strong> across {{ snapshot | length }} tracked indices, commodities, rates, and currencies &mdash; led by
+          {% for s in shock_items[:2] %}<strong>{{ s.label }}</strong> ({{ "%.1fx"|format(s.zscore_20d) }}){% if not loop.last %} and {% endif %}{% endfor %}.
+        {% else %}
+          Daily closes across <strong>{{ snapshot | length }} global benchmarks</strong>, commodities, rates, and currencies. No unusual swings (&ge;&plusmn;2x normal) right now.
+        {% endif %}
+      </p>
+    </div>
+    <a href="/playground?tab=correlation" class="btn sm">{{ icon('bar-chart', 14) }} Test macro vs. stock</a>
+  </div>
+</section>
+
+<div class="filter-bar compact" id="macroCatFilter" role="group" aria-label="Filter by market category">
+  <button type="button" class="chip active" data-cat="all">All ({{ snapshot | length }})</button>
+  <button type="button" class="chip" data-cat="index">Indices</button>
+  <button type="button" class="chip" data-cat="commodity">Commodities</button>
+  <button type="button" class="chip" data-cat="rates">Rates &amp; volatility</button>
+  <button type="button" class="chip" data-cat="fx">Currencies</button>
+  <button type="button" class="chip" data-cat="shocks">Unusual swings ({{ shock_items | length }})</button>
+</div>
+
+<div class="table-wrap">
+<table class="data-table" id="macroTable">
+  <thead>
+    <tr>
+      <th data-sortable>Indicator</th>
+      <th class="num" data-sortable>Latest close</th>
+      <th class="num" data-sortable>1D %</th>
+      <th class="num" data-sortable>1W %</th>
+      <th class="num" data-sortable>1M %</th>
+      <th class="num" data-sortable>vs. Normal <span class="tip-icon" tabindex="0" data-tip="Compares today's move to this market's typical 20-day daily swing. Anything beyond ±2.0x is flagged unusual.">?</span></th>
+      <th data-sortable>Region</th>
+      <th data-sortable>Category</th>
+      <th data-sortable>Date</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for m in snapshot %}
+    {% set cat_raw = (m.category or '') | lower %}
+    {% set cat_grp = 'index' if 'index' in cat_raw or 'bench' in cat_raw else ('commodity' if 'comm' in cat_raw or 'energy' in cat_raw or 'metal' in cat_raw or 'agri' in cat_raw else ('fx' if 'fx' in cat_raw or 'curr' in cat_raw else 'rates')) %}
+    {% set is_shock = m.zscore_20d is not none and (m.zscore_20d >= 2.0 or m.zscore_20d <= -2.0) %}
+    <tr data-cat="{{ cat_grp }}" data-shock="{{ '1' if is_shock else '0' }}">
+      <td><strong>{{ m.label }}</strong> <span class="mono muted" style="font-size:11.5px;">{{ m.symbol }}</span></td>
+      <td class="num" data-sort="{{ m.value }}"><strong>{{ m.value | fmt_num(2) }}</strong> <span class="muted" style="font-size:11.5px;">{{ m.unit }}</span></td>
+      <td class="num" data-sort="{{ m.change_1d_pct if m.change_1d_pct is not none else -9999 }}">
+        {% if m.change_1d_pct is not none %}
+        <span class="dir-pill {% if m.change_1d_pct > 0 %}up{% elif m.change_1d_pct < 0 %}down{% else %}neutral{% endif %}" style="font-size:11.5px; padding:1px 7px;">
+          {{ '▲' if m.change_1d_pct > 0 else ('▼' if m.change_1d_pct < 0 else '•') }} {{ "%+.2f%%"|format(m.change_1d_pct) }}
+        </span>
+        {% else %}<span class="muted">—</span>{% endif %}
+      </td>
+      <td class="num {% if m.change_5d_pct is not none and m.change_5d_pct > 0 %}pos{% elif m.change_5d_pct is not none and m.change_5d_pct < 0 %}neg{% else %}muted{% endif %}" data-sort="{{ m.change_5d_pct if m.change_5d_pct is not none else -9999 }}">
+        {% if m.change_5d_pct is not none %}{{ '▲ ' if m.change_5d_pct > 0 else ('▼ ' if m.change_5d_pct < 0 else '') }}{{ "%+.2f%%"|format(m.change_5d_pct) }}{% else %}—{% endif %}
+      </td>
+      <td class="num {% if m.change_20d_pct is not none and m.change_20d_pct > 0 %}pos{% elif m.change_20d_pct is not none and m.change_20d_pct < 0 %}neg{% else %}muted{% endif %}" data-sort="{{ m.change_20d_pct if m.change_20d_pct is not none else -9999 }}">
+        {% if m.change_20d_pct is not none %}{{ '▲ ' if m.change_20d_pct > 0 else ('▼ ' if m.change_20d_pct < 0 else '') }}{{ "%+.2f%%"|format(m.change_20d_pct) }}{% else %}—{% endif %}
+      </td>
+      <td class="num" data-sort="{{ m.zscore_20d | abs if m.zscore_20d is not none else 0 }}">
+        {% if m.zscore_20d is not none %}
+          <span class="dir-pill {% if is_shock %}mixed{% else %}neutral{% endif %}" style="font-size:11.5px; padding:1px 7px;">
+            {{ "%.1fx"|format(m.zscore_20d) }}
+          </span>
+        {% else %}<span class="muted">—</span>{% endif %}
+      </td>
+      <td style="font-size:12.5px;">{{ m.hub | human_hub }}</td>
+      <td class="muted" style="font-size:12.5px;">{{ m.category | title }}</td>
+      <td class="mono muted" style="font-size:12px;">{{ m.obs_date }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if charts %}
+<div class="section-head" style="margin-top:28px;">
+  <div>
+    <h2>65-day market trends</h2>
+    <p class="section-sub">Charts render locally as you scroll.</p>
+  </div>
+</div>
+<div class="company-grid" style="grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));">
+  {% for ch in charts %}
+  <div class="card" style="margin-bottom:0;">
+    <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:6px;">
+      <strong style="font-size:15.5px; font-weight:700; color:var(--text);">{{ ch.label }}</strong>
+      <span class="mono" style="font-size:13px; font-weight:700;">{{ ch.latest.value | fmt_num(2) }} <span class="muted" style="font-weight:400;">{{ ch.unit }}</span></span>
+    </div>
+    <div class="chart-box sm js-echart" data-chart='{{ ch.spec_json | safe }}'></div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<script>
+(function(){
+  var bar = document.getElementById('macroCatFilter');
+  var rows = document.querySelectorAll('#macroTable tbody tr');
+  if (!bar || !rows.length) return;
+  bar.addEventListener('click', function(e){
+    var b = e.target.closest('button[data-cat]');
+    if (!b) return;
+    var cat = b.getAttribute('data-cat');
+    bar.querySelectorAll('button[data-cat]').forEach(function(x){ x.classList.toggle('active', x === b); });
+    rows.forEach(function(r){
+      if (cat === 'all') r.style.display = '';
+      else if (cat === 'shocks') r.style.display = r.getAttribute('data-shock') === '1' ? '' : 'none';
+      else r.style.display = r.getAttribute('data-cat') === cat ? '' : 'none';
+    });
+  });
+})();
+</script>
+{% endblock %}

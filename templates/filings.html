@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Official Filings &amp; Executive Trades — Causal Lab{% endblock %}
+{% block content %}
+{% set auth_labels = {'SEC_EDGAR': 'US SEC', 'NSE': 'India NSE', 'SEBI': 'India SEBI', 'RBI': 'India RBI', 'FED': 'US Fed', 'ECB': 'Europe ECB', 'BOJ': 'Japan BoJ', 'BOE': 'UK BoE'} %}
+{% set cat_labels = {'EARNINGS': 'Earnings', 'ORDER_WIN': 'Order Won', 'INSIDER_BUY': 'Executive Buy', 'INSIDER_SELL': 'Executive Sale', 'REGULATORY': 'Regulator', 'MA': 'Merger / Deal', 'POLICY': 'Policy'} %}
+
+<header class="today-head" style="padding-bottom:16px; margin-bottom:18px;">
+  <p class="today-kicker" style="margin-bottom:4px;">{{ pager.total | fmt_num if pager else (filings | length) }} official filings &middot; Primary regulatory records</p>
+  <h1 class="today-title" style="margin-bottom:4px;">Filings &amp; executive trades</h1>
+  <p class="muted" style="margin:0; font-size:15px;">Official SEC, NSE, and central-bank disclosures alongside open-market executive buys and sells.</p>
+</header>
+
+<form method="get" action="/filings" class="search-form">
+  {% if selected_authority %}<input type="hidden" name="authority" value="{{ selected_authority }}">{% endif %}
+  {% if selected_category %}<input type="hidden" name="category" value="{{ selected_category }}">{% endif %}
+  <input type="text" name="q" value="{{ q or '' }}" placeholder="Search filings by company, ticker, or keyword (e.g. contract, dividend, Nvidia)..." class="search-input" aria-label="Search filings">
+  <button type="submit" class="btn primary">{{ icon('search', 14) }} Search</button>
+  {% if q or selected_authority or selected_category or selected_ticker %}
+  <a href="/filings" class="btn">Clear</a>
+  {% endif %}
+</form>
+
+<div class="filter-bar compact">
+  <span class="muted" style="font-size:12px; font-weight:600;">Regulator:</span>
+  <a href="/filings" class="chip {% if not selected_authority %}active{% endif %}">All</a>
+  {% for auth in ['SEC_EDGAR', 'NSE', 'SEBI', 'RBI', 'FED', 'ECB', 'BOJ', 'BOE'] %}
+  <a href="/filings?authority={{ auth }}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if q %}&q={{ q | urlencode }}{% endif %}" class="chip {% if selected_authority == auth %}active{% endif %}">{{ auth_labels.get(auth, auth) }}</a>
+  {% endfor %}
+
+  <span class="muted" style="font-size:12px; font-weight:600; margin-left:6px;">Type:</span>
+  {% for cat in ['EARNINGS', 'ORDER_WIN', 'INSIDER_BUY', 'INSIDER_SELL', 'REGULATORY', 'MA', 'POLICY'] %}
+  <a href="/filings?category={{ cat }}{% if selected_authority %}&authority={{ selected_authority }}{% endif %}{% if q %}&q={{ q | urlencode }}{% endif %}" class="chip {% if selected_category == cat %}active{% endif %}">{{ cat_labels.get(cat, cat) }}</a>
+  {% endfor %}
+</div>
+
+<div class="co-two-col">
+  <div>
+    <div class="section-label" style="margin-top:4px;">
+      <span>Official disclosures ({{ filings|length }}{% if pager %} of {{ pager.total | fmt_num }}{% endif %})</span>
+    </div>
+    {% if not filings %}
+    <div class="empty-state-card">
+      <h3>No filings matched this filter</h3>
+      <p>Try clearing the regulator, type, or search filter to browse all official disclosures.</p>
+      <a href="/filings" class="btn sm primary">Show all filings</a>
+    </div>
+    {% else %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th data-sortable>Date</th>
+            <th data-sortable>Source</th>
+            <th data-sortable>Company</th>
+            <th data-sortable>Type</th>
+            <th>Disclosure</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for f in filings %}
+          <tr>
+            <td class="muted" style="white-space:nowrap; font-size:12.5px;">{{ f.filing_date }}</td>
+            <td style="font-size:12.5px; white-space:nowrap;">
+{% set type_labels = {'NSE_ANN': 'Exchange Filing', 'POLICY': 'Policy Notice', 'FORM4': 'Form 4', '8-K': 'Form 8-K', '10-Q': 'Form 10-Q', '10-K': 'Form 10-K'} %}
+              <strong>{{ auth_labels.get(f.authority, f.authority) }}</strong>
+              <div class="muted" style="font-size:11px;">{{ type_labels.get(f.filing_type, f.filing_type.replace('_', ' ').title()) }}</div>
+            </td>
+            <td style="font-size:13px; white-space:nowrap;">
+              {% if f.ticker %}
+                <button type="button" class="star-btn js-star-btn" data-ticker="{{ f.ticker }}" aria-label="Star {{ f.ticker }}" style="font-size:13px; padding:0 3px 0 0;">&#9734;</button>
+                <a href="/companies/{{ f.ticker }}" style="font-weight:700; text-decoration:underline;">{{ f.ticker }}</a>
+              {% else %}
+                <span class="muted">Economy</span>
+              {% endif %}
+            </td>
+            <td style="white-space:nowrap;">
+              {% set cat_cls = 'up' if f.event_category in ('INSIDER_BUY', 'ORDER_WIN') else ('down' if f.event_category in ('INSIDER_SELL', 'REGULATORY') else '') %}
+              <span class="dir-pill {{ cat_cls }}">
+                {% if cat_cls == 'up' %}<span aria-hidden="true">▲</span> {% elif cat_cls == 'down' %}<span aria-hidden="true">▼</span> {% endif %}{{ cat_labels.get(f.event_category, f.event_category.replace('_', ' ').title()) }}
+              </span>
+            </td>
+            <td>
+              <a href="{{ f.source_url }}" target="_blank" rel="noopener noreferrer" style="font-weight:600; text-decoration:underline;">{{ f.title }} &nearr;</a>
+              {% if f.summary %}<div class="muted" style="font-size:12.5px; margin-top:3px;">{{ f.summary[:180] }}</div>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pager and pager.total_pages > 1 %}
+    {% set qs_base = '&authority=' ~ selected_authority ~ '&category=' ~ selected_category ~ '&q=' ~ (q | urlencode) %}
+    <div class="pager-bar">
+      <span class="muted" style="font-size:12.5px;">Page <strong>{{ pager.page }}</strong> of {{ pager.total_pages }} ({{ pager.total | fmt_num }} total)</span>
+      <div class="pager-links">
+        <a href="/filings?page={{ pager.page - 1 }}{{ qs_base }}" class="pager-btn {% if not pager.has_prev %}disabled{% endif %}">&larr; Prev</a>
+        {% for pn in pager.pages %}
+        <a href="/filings?page={{ pn }}{{ qs_base }}" class="pager-btn {% if pn == pager.page %}active{% endif %}">{{ pn }}</a>
+        {% endfor %}
+        <a href="/filings?page={{ pager.page + 1 }}{{ qs_base }}" class="pager-btn {% if not pager.has_next %}disabled{% endif %}">Next &rarr;</a>
+      </div>
+    </div>
+    {% endif %}
+    {% endif %}
+  </div>
+
+  <aside>
+    <div class="section-label" style="margin-top:4px;">
+      <span>Executives buying &amp; selling <span class="tip-icon" tabindex="0" data-tip="Tracks real open-market purchases and sales by company insiders (Form 4 codes P and S only — ignores stock grants). Routine selling is common.">?</span></span>
+    </div>
+    {% if not insiders %}
+      <p class="muted" style="font-size:13.5px; padding:12px 0; border-top:1px solid var(--line);">No recent open-market executive trades stored.</p>
+    {% else %}
+      <div class="editorial-feed">
+        {% for ins in insiders %}
+        <div class="event-row" style="padding:11px 0;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px;">
+            <a href="/companies/{{ ins.ticker }}" style="font-weight:700; text-decoration:underline;">{{ ins.ticker }}</a>
+            <span style="display:flex; gap:5px; flex-wrap:wrap;">
+              {% if ins.is_cluster_signal %}<span class="badge convergent no-dot">{{ 'Multiple Execs Buying' if ins.tx_code == 'P' else 'Multiple Execs Selling' }}</span>{% endif %}
+              <span class="dir-pill {{ 'up' if ins.tx_code == 'P' else 'down' }}">
+                <span aria-hidden="true">{{ '▲' if ins.tx_code == 'P' else '▼' }}</span> {{ 'Executive Buy' if ins.tx_code == 'P' else 'Executive Sale' }}
+              </span>
+            </span>
+          </div>
+          <div style="font-size:13.5px; font-weight:600;">{{ ins.insider_name }}</div>
+          <div class="muted" style="font-size:12px;">{{ ins.insider_role }} &middot; {{ ins.tx_date }}</div>
+          <div style="font-size:12.5px; margin-top:2px;">
+            {{ ins.shares | fmt_num }} shares
+            {% if ins.price_per_share %} @ ${{ ins.price_per_share | fmt_num(2) }}{% endif %}
+            {% if ins.total_value_usd %} &middot; <strong>${{ ins.total_value_usd | fmt_num }}</strong>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

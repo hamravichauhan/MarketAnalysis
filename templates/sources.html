@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}News Sources &amp; Early Detection — Causal Lab{% endblock %}
+{% block content %}
+
+<header class="today-head" style="padding-bottom:16px; margin-bottom:18px;">
+  <p class="today-kicker" style="margin-bottom:4px;">{{ sources | length }} tracked sources &middot; Reports published after market open earn 0 early-detection credit</p>
+  <h1 class="today-title" style="margin-bottom:4px;">News sources</h1>
+  <p class="muted" style="margin:0; font-size:15px;">Which feeds consistently report market-moving news before trading opens, and how reliable each source is.</p>
+</header>
+
+<div id="publicReadOnlyBanner" class="card callout-card" style="display:none; padding:12px 16px; margin-bottom:14px;">
+  <div style="display:flex; align-items:center; gap:8px; font-size:13px;">
+    {{ icon('info', 15) }}
+    <span><strong>Public read-only view:</strong> You can inspect every source score and early-detection check here. Adding or changing source stages is enabled when running locally.</span>
+  </div>
+</div>
+
+<div class="filter-bar compact">
+  <span class="muted" style="font-size:12px; font-weight:600;">Status:</span>
+  <a href="/sources" class="chip {% if not selected_stage %}active{% endif %}">All sources</a>
+  <a href="/sources?stage=SANDBOX" class="chip {% if selected_stage == 'SANDBOX' %}active{% endif %}">On trial</a>
+  <a href="/sources?stage=ACTIVE" class="chip {% if selected_stage == 'ACTIVE' %}active{% endif %}">Active</a>
+  <a href="/sources?stage=ARCHIVED" class="chip {% if selected_stage == 'ARCHIVED' %}active{% endif %}">Paused</a>
+</div>
+
+<div class="co-two-col">
+  <div>
+    <div class="section-label" style="margin-top:4px;">
+      <span>Source reliability scoreboard ({{ sources|length }})</span>
+      <span class="muted" style="font-size:12px; text-transform:none; letter-spacing:0;">Scored /100 <span class="tip-icon" tabindex="0" data-tip="Combines forward accuracy (35), caught before open (25), speed advantage (20), signal quality (10), and uptime (10).">?</span></span>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th data-sortable>News source</th>
+            <th class="num" data-sortable>Reliability</th>
+            <th>Breakdown</th>
+            <th class="num" data-sortable>Early catches</th>
+            <th class="no-print">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in sources %}
+          {% set ts = s.trust_score if s.trust_score is not none else None %}
+          <tr>
+            <td>
+              <strong>{{ s.name }}</strong>
+              <div class="muted" style="font-size:12px; margin-top:2px;">
+                {{ 'Active' if s.lifecycle_stage == 'ACTIVE' else ('On trial' if s.lifecycle_stage == 'SANDBOX' else 'Paused') }}
+                &middot; {{ s.hub | human_hub }} &middot; {{ 'All sectors' if s.sector == 'ALL' else s.sector }}
+              </div>
+            </td>
+            <td class="num" data-sort="{{ ts if ts is not none else -1 }}">
+              {% if ts is not none %}
+              <span class="score-inline">
+                <span class="score-track"><span class="score-fill {% if ts >= 65 %}good{% elif ts <= 45 %}bad{% endif %}" style="width:{{ ts | round(0) }}%;"></span></span>
+                <strong>{{ "%.0f"|format(ts) }}</strong>
+              </span>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+            <td class="muted" style="font-size:12px; white-space:nowrap;">
+              {% if ts is not none %}
+                Acc {{ "%.0f"|format(s.accuracy_pts) }} &middot; Early {{ "%.0f"|format(s.recall_pts) }} &middot; Spd {{ "%.0f"|format(s.speed_pts) }}
+              {% else %}—{% endif %}
+            </td>
+            <td class="num">{{ s.n_pre_move_catches or 0 }}</td>
+            <td style="white-space:nowrap;" class="no-print">
+              {% if s.lifecycle_stage != 'ACTIVE' %}
+              <form method="post" action="/sources/{{ s.id }}/transition" style="display:inline;">
+                <input type="hidden" name="target_stage" value="ACTIVE">
+                <button type="submit" class="btn sm">Activate</button>
+              </form>
+              {% endif %}
+              {% if s.lifecycle_stage != 'ARCHIVED' %}
+              <form method="post" action="/sources/{{ s.id }}/transition" style="display:inline;">
+                <input type="hidden" name="target_stage" value="ARCHIVED">
+                <button type="submit" class="btn sm ghost">Pause</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section-label">
+      <span>Big moves check: caught before vs. after open ({{ eod_moves | length }})</span>
+    </div>
+    {% if not eod_moves %}
+    <div class="empty-state-card" style="padding:18px;">
+      <p>No unusual daily moves checked yet. They appear here automatically after each market close.</p>
+    </div>
+    {% else %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th data-sortable>Date</th>
+            <th data-sortable>Stock / Market</th>
+            <th class="num" data-sortable>Move</th>
+            <th data-sortable>Result</th>
+            <th>Who reported it</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for mv in eod_moves %}
+          {% set mv_val = mv.excess_1d_vs_bench_pct if mv.excess_1d_vs_bench_pct is not none else mv.return_1d_pct %}
+          <tr>
+            <td class="muted" style="font-size:12px; white-space:nowrap;">{{ mv.move_date }}</td>
+            <td><strong>{{ mv.ticker_or_key }}</strong><div class="muted" style="font-size:11.5px;">{{ mv.hub | human_hub }} &middot; {{ mv.sector }}</div></td>
+            <td class="num {{ 'up' if mv_val >= 0 else 'down' }}">
+              <span aria-hidden="true">{{ '▲' if mv_val >= 0 else '▼' }}</span> {{ "%.2f%%"|format(mv_val | abs) }}
+              <div class="muted" style="font-size:11px;">{{ "%.1fx"|format(mv.move_sigma | abs) }} normal</div>
+            </td>
+            <td style="white-space:nowrap;">
+              {% if mv.attribution_status == 'PRE_MOVE_CAUGHT' %}
+                <span class="dir-pill up"><span aria-hidden="true">▲</span> Caught before open</span>
+              {% elif mv.attribution_status == 'POST_MOVE_ONLY' %}
+                <span class="dir-pill mixed"><span aria-hidden="true">◆</span> After move (0 pts)</span>
+              {% else %}
+                <span class="dir-pill down"><span aria-hidden="true">▼</span> Missed gap</span>
+              {% endif %}
+            </td>
+            <td style="font-size:12.5px;">
+              {% if mv.pre_move_sources %}
+                <div class="up"><strong>Before open:</strong> {% for p in mv.pre_move_sources[:3] %}{{ p.source_name }} (-{{ p.lead_hours }}h){% if not loop.last %}, {% endif %}{% endfor %}</div>
+              {% endif %}
+              {% if mv.post_move_sources %}
+                <div class="muted"><strong>After open:</strong> {% for p in mv.post_move_sources[:3] %}{{ p.source_name }}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+              {% endif %}
+              {% if not mv.pre_move_sources and not mv.post_move_sources %}
+                <span class="muted">No early news found</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+
+  <aside>
+    <div class="card">
+      <div class="card-title"><span>Test a new news feed</span></div>
+      <p class="muted" style="font-size:13px; margin:0 0 10px;">Every link is safety-checked and verified live before entering a 14-day shadow trial.</p>
+      <form method="post" action="/sources/sandbox/add" style="display:flex; flex-direction:column; gap:8px;">
+        <input type="text" name="name" placeholder="Feed name (e.g. Mining Weekly)" required class="search-input">
+        <input type="url" name="url" placeholder="https://example.com/rss.xml" required class="search-input">
+        <input type="text" name="sector" placeholder="Industry (e.g. Metals & Mining)" value="ALL" class="search-input">
+        <input type="text" name="notes" placeholder="Why test this source?" class="search-input">
+        <button type="submit" class="btn primary">Verify &amp; start trial</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>Suggested sources ({{ proposals|length }})</span></div>
+      {% if not proposals %}
+        <p class="muted" style="font-size:13.5px; margin:0;">No new suggestions right now.</p>
+      {% else %}
+        {% for p in proposals %}
+        <div style="border-bottom:1px solid var(--line); padding:10px 0;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span class="dir-pill">{{ 'New feed' if p.proposal_type == 'CANDIDATE_FEED' else 'New topic' }}</span>
+            <span class="muted" style="font-size:12px;">{{ p.target_sector }}</span>
+          </div>
+          <div style="font-weight:650; margin-top:4px;">{{ p.title }}</div>
+          <div class="muted" style="font-size:12.5px; margin:3px 0 8px;">{{ p.rationale }}</div>
+          <div style="display:flex; gap:6px;">
+            {% if p.proposal_type == 'CANDIDATE_FEED' and p.candidate_url %}
+            <form method="post" action="/sources/proposals/{{ p.id }}/decide">
+              <input type="hidden" name="action" value="admit">
+              <button type="submit" class="btn sm">Start trial</button>
+            </form>
+            {% endif %}
+            <form method="post" action="/sources/proposals/{{ p.id }}/decide">
+              <input type="hidden" name="action" value="dismiss">
+              <button type="submit" class="btn sm ghost">Dismiss</button>
+            </form>
+          </div>
+        </div>
+        {% endfor %}
+      {% endif %}
+    </div>
+  </aside>
+</div>
+<script>
+(function(){
+  if (window.location && /\.workers\.dev$/i.test(window.location.hostname || '')) {
+    var b = document.getElementById('publicReadOnlyBanner');
+    if (b) b.style.display = 'block';
+  }
+})();
+</script>
+{% endblock %}

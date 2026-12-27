@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ dossier.ticker }} Impact Breakdown — Causal Lab{% endblock %}
+{% block content %}
+
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;" class="no-print">
+  <a href="/dossiers" class="text-link" style="font-size:13.5px;">&larr; All company impacts</a>
+  <div style="display:flex; gap:8px; align-items:center;">
+    <button type="button" class="btn sm js-star-btn" data-ticker="{{ dossier.ticker }}" aria-label="Watchlist {{ dossier.ticker }}">&#9734;</button>
+    <a href="/companies/{{ dossier.ticker }}" class="btn sm">Open {{ dossier.ticker }} page {{ icon('arrow-right', 13) }}</a>
+    <button type="button" class="btn sm ghost" onclick="window.print()">{{ icon('printer', 13) }} Print</button>
+  </div>
+</div>
+
+<!-- ANSWER-FIRST VERDICT HEADER -->
+{% set d_cls = 'up' if dossier.direction == 'TAILWIND' else ('down' if dossier.direction == 'HEADWIND' else 'mixed') %}
+{% set d_arr = '▲' if dossier.direction == 'TAILWIND' else ('▼' if dossier.direction == 'HEADWIND' else '◆') %}
+<header class="today-head" style="margin-bottom:24px;">
+  <div class="today-kicker">
+    <a href="/companies/{{ dossier.ticker }}" style="font-weight:700; color:var(--text);">{{ dossier.ticker }}</a>
+    <span>&middot; {{ dossier.hub | human_hub }}</span>
+    <span class="dir-pill {{ d_cls }}"><span aria-hidden="true">{{ d_arr }}</span> {{ dossier.direction | human_dir }}</span>
+    <span>&middot; {{ dossier.order_type | human_order }}</span>
+    <span>&middot; {{ dossier.priced_in_status | human_fresh }}</span>
+    {% if dossier.synthesis_mode == 'llm_verified' %}<span class="badge convergent no-dot">AI-refined</span>{% endif %}
+  </div>
+  <h1 class="today-title">{{ dossier.company_name }} &mdash; {{ dossier.headline }}</h1>
+  <p class="muted" style="font-size:14px; margin:0;">
+    Main driver: <strong style="color:var(--text);">{{ dossier.primary_mechanism | human_mech }}</strong>
+    {% if dossier.via_company_ticker %} &middot; Connected via <a href="/companies/{{ dossier.via_company_ticker }}" style="text-decoration:underline; font-weight:600;">{{ dossier.via_company_ticker }}</a>{% endif %}
+    &middot; Match strength: <strong style="color:var(--text);">{{ dossier.match_confidence | match_strength }}</strong>
+    <span class="tip-icon" tabindex="0" data-tip="{{ dossier.match_confidence | match_strength_tip }}">?</span>
+    &middot; Source: {{ dossier.source_origin.replace('_', ' ').title() }}
+  </p>
+</header>
+
+<div class="co-two-col">
+  <div>
+    <!-- 4-STEP CAUSE & EFFECT -->
+    {% if dossier.transmission_chain %}
+    <section style="margin-bottom:26px;" aria-label="4-step cause and effect">
+      <div class="section-label" style="margin-top:0;"><span>How this reaches {{ dossier.ticker }}</span></div>
+      <ol class="why-list">
+        {% for st in dossier.transmission_chain %}
+        <li>
+          <span class="why-num">{{ st.step }}</span>
+          <span>
+            <span class="muted" style="display:block; font-size:11.5px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em;">{{ st.stage | human_stage }}</span>
+            {{ st.detail | clean_chain }}
+          </span>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% endif %}
+
+    <!-- WHAT WOULD PROVE THIS WRONG -->
+    <section style="margin-bottom:26px; padding-top:16px; border-top:1px solid var(--line);" aria-label="Counter-thesis">
+      <div class="section-label" style="margin-top:0;"><span>What would prove this wrong</span></div>
+      <p style="margin:0 0 8px; font-size:14.5px; line-height:1.55;"><strong>Other side:</strong> {{ dossier.counter_thesis }}</p>
+      <p class="muted" style="margin:0; font-size:14px; line-height:1.5;"><strong style="color:var(--text);">Change mind if:</strong> {{ dossier.invalidation_trigger }}</p>
+    </section>
+
+    <!-- SUPPLY CHAIN CONNECTIONS -->
+    {% if dossier.upstream_suppliers or dossier.downstream_customers %}
+    <section style="margin-bottom:26px; padding-top:16px; border-top:1px solid var(--line);" aria-label="Supply chain connections">
+      <div class="section-label" style="margin-top:0;">
+        <span>Supply chain</span>
+        <a href="/playground?tab=network&amp;t={{ dossier.ticker }}" class="text-link no-print" style="font-size:12px; text-transform:none; letter-spacing:0;">Interactive graph {{ icon('arrow-right', 12) }}</a>
+      </div>
+      <div class="flow-vertical">
+        <div>
+          <div class="flow-group-lbl">Suppliers</div>
+          <div class="co-chips" style="margin-bottom:0;">
+            {% for s in dossier.upstream_suppliers[:4] %}
+              {% if s in all_tickers %}<a href="/companies/{{ s }}" class="co-chip">{{ s }}</a>{% else %}<span class="co-chip">{{ s }}</span>{% endif %}
+            {% else %}<span class="muted" style="font-size:13px;">Broad inputs</span>{% endfor %}
+          </div>
+        </div>
+        <div class="flow-arrow-down" aria-hidden="true">&darr;</div>
+        <div><a href="/companies/{{ dossier.ticker }}" class="flow-focus-pill">{{ dossier.ticker }}</a></div>
+        <div class="flow-arrow-down" aria-hidden="true">&darr;</div>
+        <div>
+          <div class="flow-group-lbl">Customers</div>
+          <div class="co-chips" style="margin-bottom:0;">
+            {% for d in dossier.downstream_customers[:4] %}
+              {% if d in all_tickers %}<a href="/companies/{{ d }}" class="co-chip">{{ d }}</a>{% else %}<span class="co-chip">{{ d }}</span>{% endif %}
+            {% else %}<span class="muted" style="font-size:13px;">Broad market</span>{% endfor %}
+          </div>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    <!-- SEPARATE 5-YEAR HISTORICAL ANALOG / BASE RATE PANEL -->
+    {% if analogs and (analogs.base_rates or analogs.event_analogs) %}
+    <section class="card" style="background:var(--surface-tint); border:1px dashed var(--line-strong); box-shadow:none;" aria-label="Historical reference">
+      <div class="card-title">
+        <span>5-year historical reference</span>
+        <span class="muted" style="font-size:12px; font-weight:500;">Separate from live track record</span>
+      </div>
+      {% if analogs.base_rates %}
+      <div class="table-wrap" style="margin-bottom:12px; box-shadow:none;">
+        <table class="data-table compact-table">
+          <thead>
+            <tr><th>Past shock</th><th class="num">Cases (N)</th><th class="num">Avg 1W</th><th class="num">Avg 1M</th><th class="num">1W hit %</th><th class="num">1M hit %</th></tr>
+          </thead>
+          <tbody>
+            {% for br in analogs.base_rates %}
+            <tr>
+              <td><strong>{{ br.macro_series_key }} {{ br.trigger_direction }}</strong></td>
+              <td class="num">{{ br.n_events }}</td>
+              <td class="num {{ 'up' if br.avg_alpha_5d is not none and br.avg_alpha_5d >= 0 else 'down' }}">{{ "%+.2f%%"|format(br.avg_alpha_5d) if br.avg_alpha_5d is not none else "—" }}</td>
+              <td class="num {{ 'up' if br.avg_alpha_20d is not none and br.avg_alpha_20d >= 0 else 'down' }}">{{ "%+.2f%%"|format(br.avg_alpha_20d) if br.avg_alpha_20d is not none else "—" }}</td>
+              <td class="num">{{ "%.0f%%"|format(br.hit_rate_5d_pct) if br.hit_rate_5d_pct is not none else "—" }} ({{ br.n_events }})</td>
+              <td class="num">{{ "%.0f%%"|format(br.hit_rate_20d_pct) if br.hit_rate_20d_pct is not none else "—" }} ({{ br.n_events }})</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+      {% if analogs.event_analogs %}
+      <div class="muted" style="font-size:12px; font-weight:600; margin-bottom:6px;">Closest past events</div>
+      {% for an in analogs.event_analogs %}
+      <div style="border-bottom:1px solid var(--line); padding:6px 0; font-size:13px;">
+        <span class="muted">{{ an.event_date }}</span> &mdash;
+        <a href="/events/{{ an.slug }}" style="text-decoration:underline;">{{ an.title }}</a>
+        {% if an.hist_alpha_5d is not none %}<span class="muted"> &middot; 1W: {{ "%+.2f%%"|format(an.hist_alpha_5d) }}</span>{% endif %}
+      </div>
+      {% endfor %}
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <aside>
+    <!-- PRICED-IN CHECK -->
+    <div class="card">
+      <div class="card-title">
+        <span>Has the stock already moved?</span>
+        <span class="tip-icon" tabindex="0" data-tip="Checks how much the stock moved in the 5 days before this news arrived.">?</span>
+      </div>
+      <div style="margin-bottom:10px; font-weight:600; font-size:14.5px;">{{ dossier.priced_in_status | human_fresh }}</div>
+      <dl class="def-list">
+        <dt>Prior 5 days</dt>
+        <dd class="{{ 'up' if dossier.priced_in_5d_pct is not none and dossier.priced_in_5d_pct >= 0 else ('down' if dossier.priced_in_5d_pct is not none else '') }}">
+          {{ "%+.2f%%"|format(dossier.priced_in_5d_pct) if dossier.priced_in_5d_pct is not none else "—" }}
+        </dd>
+        <dt>Vs. local index</dt>
+        <dd>{{ "%+.2f%%"|format(dossier.priced_in_excess_5d_pct) if dossier.priced_in_excess_5d_pct is not none else "—" }}</dd>
+      </dl>
+    </div>
+
+    <!-- LOCKED PREDICTION RECEIPT -->
+    {% if hypothesis %}
+    <div class="card">
+      <div class="card-title">
+        <span style="display:inline-flex; align-items:center; gap:6px;">{{ icon('shield-check', 15) }} Track record lock</span>
+        <span class="muted" style="font-size:12px;">{{ 'Locked' if hypothesis.t0_status == 'LOCKED' else 'Pending close' }}</span>
+      </div>
+      <dl class="def-list" style="margin-bottom:14px;">
+        <dt>Logged on</dt><dd>{{ hypothesis.locked_at[:10] }}</dd>
+        <dt>Starting date</dt><dd>{{ hypothesis.t0_trade_date or "Next close" }}</dd>
+        <dt>Starting price</dt><dd>{{ hypothesis.stock_price_t0 | fmt_num(2) if hypothesis.stock_price_t0 else "Pending" }}</dd>
+        <dt>Earnings week</dt><dd>{{ "Yes (flagged)" if hypothesis.earnings_confounder_flag else "No" }}</dd>
+      </dl>
+
+      <div class="muted" style="font-size:11.5px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:8px;">Forward grades</div>
+      {% set grade_map = {} %}
+      {% for g in grades %}{% set _ = grade_map.update({g.horizon_days: g}) %}{% endfor %}
+      <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px;">
+        {% for hdays, hlbl in [(1, '1 Day'), (5, '1 Week'), (20, '1 Month'), (60, '3 Months')] %}
+          {% set g = grade_map.get(hdays) %}
+          <div style="background:var(--surface-tint); border-radius:var(--radius-sm); padding:8px 10px;">
+            <div class="muted" style="font-size:11.5px;">{{ hlbl }}</div>
+            {% if g %}
+              <div style="margin-top:3px; display:flex; justify-content:space-between; align-items:center; gap:4px; font-size:12.5px; font-weight:600;">
+                <span class="{{ 'up' if g.excess_alpha_pct >= 0 else 'down' }}">{{ "%+.1f%%"|format(g.excess_alpha_pct) }}</span>
+                <span class="{{ 'up' if g.hit_bool == 1 else ('down' if g.hit_bool == 0 else 'mixed') }}">{{ 'Right' if g.hit_bool == 1 else ('Wrong' if g.hit_bool == 0 else 'Mixed') }}</span>
+              </div>
+            {% else %}
+              <div class="muted" style="font-size:12px; margin-top:3px;">Pending</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

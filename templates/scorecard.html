@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Track Record Timeline — Causal Lab{% endblock %}
+{% block content %}
+
+<header class="today-head" style="padding-bottom:16px; margin-bottom:18px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">Locked before market close &middot; Zero retroactive edits &middot; Misses shown alongside hits</p>
+      <h1 class="today-title" style="margin-bottom:4px;">Track record</h1>
+      <p class="muted" style="margin:0; font-size:15px;">Pending, right, and wrong calls in one timeline, checked against real stock moves vs. local benchmarks.</p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;" class="no-print">
+      <a href="/proof" class="btn sm primary">{{ icon('shield-check', 14) }} Daily proof {{ icon('arrow-right', 13) }}</a>
+      <a href="/lab" class="btn sm">Accuracy by slice</a>
+    </div>
+  </div>
+</header>
+
+<!-- 4-METRIC HONEST SUMMARY STRIP (Sample size beside every percentage; misses as visible as hits) -->
+<section class="metric-strip" aria-label="Track record summary">
+  <div class="metric-cell">
+    <div class="metric-lbl">Total calls locked</div>
+    <div class="metric-val">{{ track_summary.total_locked | fmt_num }}</div>
+    <div class="metric-sub">Frozen permanently at T=0</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Pending first close</div>
+    <div class="metric-val">{{ track_summary.pending | fmt_num }}</div>
+    <div class="metric-sub">Awaiting real market close</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Right</div>
+    {% if track_summary.graded > 0 %}
+    <div class="metric-val up"><span aria-hidden="true">▲</span> {{ "%.1f%%"|format(track_summary.hit_rate_pct) }}</div>
+    <div class="metric-sub">{{ track_summary.hits }} of {{ track_summary.graded }} graded</div>
+    {% else %}
+    <div class="metric-val muted">—</div>
+    <div class="metric-sub">0 graded so far</div>
+    {% endif %}
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Wrong (Misses)</div>
+    {% if track_summary.graded > 0 %}
+    <div class="metric-val down"><span aria-hidden="true">▼</span> {{ "%.1f%%"|format(track_summary.miss_rate_pct) }}</div>
+    <div class="metric-sub">{{ track_summary.misses }} of {{ track_summary.graded }} graded</div>
+    {% else %}
+    <div class="metric-val muted">—</div>
+    <div class="metric-sub">0 graded so far</div>
+    {% endif %}
+  </div>
+</section>
+
+{% if track_summary.graded == 0 and track_summary.total_locked > 0 %}
+<section style="margin-bottom:20px;" aria-label="Grading schedule">
+  <div class="pending-steps">
+    <div class="pending-step is-done">
+      <span class="pending-step-num">Step 1 &middot; Done</span>
+      <strong>{{ track_summary.total_locked | fmt_num }} calls locked</strong>
+      <span class="muted" style="font-size:12.5px;">Timestamped when news broke; database triggers block edits.</span>
+    </div>
+    <div class="pending-step is-now">
+      <span class="pending-step-num">Step 2 &middot; Waiting</span>
+      <strong>Next market close</strong>
+      <span class="muted" style="font-size:12.5px;">Starting price locks automatically once markets trade.</span>
+    </div>
+    <div class="pending-step">
+      <span class="pending-step-num">Step 3 &middot; Up next</span>
+      <strong>Graded at 1D / 1W / 1M / 3M</strong>
+      <span class="muted" style="font-size:12.5px;">Right and wrong calls appear here side by side.</span>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<!-- OUTCOME & SLICE FILTERS -->
+<div class="filter-bar compact">
+  <span class="muted" style="font-size:12px; font-weight:600;">Outcome:</span>
+  <a href="/scorecard" class="chip {% if not selected_outcome %}active{% endif %}">All</a>
+  <a href="/scorecard?outcome=right" class="chip {% if selected_outcome == 'right' %}active{% endif %}">Right</a>
+  <a href="/scorecard?outcome=wrong" class="chip {% if selected_outcome == 'wrong' %}active{% endif %}">Wrong</a>
+  <a href="/scorecard?outcome=pending" class="chip {% if selected_outcome == 'pending' %}active{% endif %}">Pending</a>
+
+  <span class="muted" style="font-size:12px; font-weight:600; margin-left:6px;">Region:</span>
+  {% for hkey, hmeta in hubs.items() %}
+  <a href="/scorecard?hub={{ hkey }}" class="chip {% if selected_hub == hkey %}active{% endif %}">{{ hmeta.short }}</a>
+  {% endfor %}
+
+  <span class="muted" style="font-size:12px; font-weight:600; margin-left:6px;">Filter:</span>
+  <a href="/scorecard?confounder=clean" class="chip {% if selected_confounder == 'clean' %}active{% endif %}">Normal weeks</a>
+  <a href="/scorecard?confounder=earnings" class="chip {% if selected_confounder == 'earnings' %}active{% endif %}">Earnings weeks</a>
+  <a href="/scorecard?order_type=1ST_ORDER" class="chip {% if selected_order == '1ST_ORDER' %}active{% endif %}">Direct</a>
+  <a href="/scorecard?order_type=2ND_ORDER" class="chip {% if selected_order == '2ND_ORDER' %}active{% endif %}">Ripple</a>
+  <a href="#watchlist" class="chip js-watchlist-filter" style="margin-left:auto;">&#9733; Watchlist (<span class="js-watchlist-count">0</span>)</a>
+</div>
+
+<div id="watchlistEmptyNotice" class="empty-state-card" style="display:none; margin-bottom:14px;">
+  <h3>No tracked calls match your watchlist</h3>
+  <p>Star any company (&#9734;) across Causal Lab to filter this timeline to companies you follow.</p>
+</div>
+
+{% if not hypotheses %}
+<div class="empty-state-card">
+  <h3>No calls in this filter yet</h3>
+  <p>
+    {% if selected_outcome in ('right', 'wrong') and track_summary.graded == 0 %}
+      None of the {{ track_summary.total_locked }} locked calls have settled their first market close yet.
+    {% else %}
+      Try clearing your active filter to view the full timeline.
+    {% endif %}
+  </p>
+  <a href="/scorecard" class="btn sm primary">Show all calls</a>
+</div>
+{% else %}
+<div class="table-wrap">
+<table class="data-table">
+  <thead>
+    <tr>
+      <th data-sortable>Date logged</th>
+      <th data-sortable>Company</th>
+      <th>Call &amp; reason</th>
+      <th class="num" data-sortable>Start price</th>
+      <th data-sortable>Status</th>
+      <th class="num" data-sortable>1 Day</th>
+      <th class="num" data-sortable>1 Week</th>
+      <th class="num" data-sortable>1 Month</th>
+      <th class="num" data-sortable>3 Months</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for h in hypotheses %}
+    {% set d_cls = 'up' if h.direction == 'TAILWIND' else ('down' if h.direction == 'HEADWIND' else 'mixed') %}
+    {% set d_arr = '▲' if h.direction == 'TAILWIND' else ('▼' if h.direction == 'HEADWIND' else '◆') %}
+    <tr data-watch-tickers="{{ h.ticker }}">
+      <td class="muted" style="font-size:12px; white-space:nowrap;">{{ h.locked_at[:10] }}</td>
+      <td style="white-space:nowrap;" data-sort="{{ h.ticker }}">
+        <button type="button" class="star-btn js-star-btn" data-ticker="{{ h.ticker }}" aria-label="Star {{ h.ticker }}" style="font-size:14px; padding:0 3px 0 0;">&#9734;</button>
+        <a href="/companies/{{ h.ticker }}" style="font-weight:700; text-decoration:underline;">{{ h.ticker }}</a>
+        <div class="muted" style="font-size:11.5px;">{{ h.hub | human_hub }} &middot; {{ h.order_type | human_order }}</div>
+      </td>
+      <td>
+        <span class="dir-pill {{ d_cls }}"><span aria-hidden="true">{{ d_arr }}</span> {{ h.direction | human_dir }}</span>
+        <span class="muted" style="font-size:12px; margin-left:4px;">{{ h.primary_mechanism | human_mech }}</span>
+        <div style="font-size:13px; margin-top:3px;"><a href="/dossiers/{{ h.dossier_id }}" style="text-decoration:underline;">{{ h.headline[:105] }}</a></div>
+      </td>
+      <td class="num" style="font-size:12.5px;" data-sort="{{ h.stock_price_t0 if h.stock_price_t0 else 0 }}">
+        {% if h.t0_status == 'LOCKED' and h.stock_price_t0 %}
+          <strong>{{ h.stock_price_t0 | fmt_num(2) }}</strong><div class="muted" style="font-size:11px;">{{ h.t0_trade_date }}</div>
+        {% else %}
+          <span class="muted">Next close</span>
+        {% endif %}
+      </td>
+      <td style="white-space:nowrap; font-size:12px;">
+        {% if h.overall_outcome == 'RIGHT' %}
+          <span class="dir-pill up"><span aria-hidden="true">▲</span> Right</span>
+        {% elif h.overall_outcome == 'WRONG' %}
+          <span class="dir-pill down"><span aria-hidden="true">▼</span> Wrong</span>
+        {% elif h.overall_outcome == 'MIXED' %}
+          <span class="dir-pill mixed"><span aria-hidden="true">◆</span> Mixed</span>
+        {% else %}
+          <span class="dir-pill">Pending</span>
+        {% endif %}
+        {% if h.earnings_confounder_flag %}<div class="muted" style="font-size:11px; margin-top:3px;">Earnings week</div>{% endif %}
+      </td>
+      {% for hz in [1, 5, 20, 60] %}
+      {% set g = h.grades.get(hz) %}
+      <td class="num" style="font-size:12px;" data-sort="{{ g.excess_alpha_pct if g else -9999 }}">
+        {% if g %}
+          <span class="dir-pill {{ 'up' if g.excess_alpha_pct >= 0 else 'down' }}" style="font-size:11.5px;">
+            <span aria-hidden="true">{{ '▲' if g.excess_alpha_pct >= 0 else '▼' }}</span> {{ "%.2f%%"|format(g.excess_alpha_pct | abs) }}
+          </span>
+          {% if g.hit_bool == 1 %}<div class="up" style="font-size:11px; font-weight:600; margin-top:2px;">Right</div>{% elif g.hit_bool == 0 %}<div class="down" style="font-size:11px; font-weight:600; margin-top:2px;">Wrong</div>{% endif %}
+        {% else %}
+          <span class="muted">&mdash;</span>
+        {% endif %}
+      </td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

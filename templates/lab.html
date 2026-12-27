@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Accuracy by Slice — Causal Lab{% endblock %}
+{% block content %}
+
+<header class="today-head" style="padding-bottom:16px; margin-bottom:18px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">Every percentage shows its sample size (N) &middot; Zero retroactive backtesting</p>
+      <h1 class="today-title" style="margin-bottom:4px;">Accuracy by slice</h1>
+      <p class="muted" style="margin:0; font-size:15px;">See where calls worked and where they missed across sources, regions, drivers, and timing.</p>
+    </div>
+    <a href="/proof" class="btn sm primary">{{ icon('shield-check', 14) }} Daily proof {{ icon('arrow-right', 13) }}</a>
+  </div>
+</header>
+
+<section class="metric-strip" aria-label="Grading counts">
+  <div class="metric-cell">
+    <div class="metric-lbl">Total calls locked</div>
+    <div class="metric-val">{{ lab.summary.total_hypotheses | fmt_num }}</div>
+    <div class="metric-sub">All forward predictions</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Starting price locked</div>
+    <div class="metric-val">{{ lab.summary.locked_t0 | fmt_num }}</div>
+    <div class="metric-sub">Settled T=0 close</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Waiting for first close</div>
+    <div class="metric-val">{{ lab.summary.pending_next_close | fmt_num }}</div>
+    <div class="metric-sub">Pending market open</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Graded outcomes</div>
+    <div class="metric-val">{{ lab.summary.total_grades | fmt_num }}</div>
+    <div class="metric-sub">Across 1D / 1W / 1M / 3M</div>
+  </div>
+</section>
+
+<div class="filter-bar compact">
+  <span class="muted" style="font-size:12px; font-weight:600;">Timeframe:</span>
+  <a href="/lab" class="chip {% if not selected_horizon %}active{% endif %}">All</a>
+  {% for hz, hlbl in [(1, '1 Day'), (5, '1 Week'), (20, '1 Month'), (60, '3 Months')] %}
+  <a href="/lab?horizon={{ hz }}" class="chip {% if selected_horizon == hz %}active{% endif %}">{{ hlbl }}</a>
+  {% endfor %}
+</div>
+
+{% if lab.summary.total_grades == 0 %}
+<div class="card">
+  <div class="card-title"><span>Waiting for real market results</span></div>
+  <p class="muted" style="margin:0 0 10px; font-size:14px;">We do not show 0% accuracy when nothing has settled yet, and we never backtest opinions on old news. Here is where all {{ lab.summary.total_hypotheses | fmt_num }} forward calls stand:</p>
+  <div class="pending-steps">
+    <div class="pending-step is-done">
+      <span class="pending-step-num">Step 1 &middot; Done</span>
+      <strong>Calls locked at T=0</strong>
+      <span class="muted" style="font-size:12.5px;">{{ lab.summary.total_hypotheses | fmt_num }} calls timestamped permanently.</span>
+    </div>
+    <div class="pending-step is-now">
+      <span class="pending-step-num">Step 2 &middot; Waiting</span>
+      <strong>Next trading close</strong>
+      <span class="muted" style="font-size:12.5px;">Baseline close prices settle automatically.</span>
+    </div>
+    <div class="pending-step">
+      <span class="pending-step-num">Step 3 &middot; Up next</span>
+      <strong>Graded at 1D / 1W / 1M / 3M</strong>
+      <span class="muted" style="font-size:12.5px;">Right %, Wrong %, sample size (N), and luck check fill in automatically.</span>
+    </div>
+  </div>
+</div>
+{% else %}
+  {% if src_chart_json or hub_chart_json %}
+  <div class="grid-equal-2" style="margin-bottom:20px;">
+    {% if src_chart_json %}
+    <div class="card" style="margin-bottom:0;">
+      <div class="card-title"><span>Accuracy (%) by news source</span></div>
+      <div class="chart-box sm js-echart" data-chart='{{ src_chart_json | safe }}'></div>
+      <p class="chart-caption">Out-of-sample hit rate per feed. Check table below for exact sample size (N) and misses.</p>
+    </div>
+    {% endif %}
+    {% if hub_chart_json %}
+    <div class="card" style="margin-bottom:0;">
+      <div class="card-title"><span>Accuracy (%) by region</span></div>
+      <div class="chart-box sm js-echart" data-chart='{{ hub_chart_json | safe }}'></div>
+      <p class="chart-caption">Out-of-sample hit rate across the five trading hubs.</p>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% macro render_slice(title, rows) %}
+  <section style="margin-bottom:22px;">
+    <div class="section-label"><span>{{ title }}</span></div>
+    <div class="table-wrap" style="margin-bottom:0;">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th data-sortable>Group</th>
+            <th class="num" data-sortable>Sample (N)</th>
+            <th class="num" data-sortable>Right % (N)</th>
+            <th class="num" data-sortable>Wrong % (N)</th>
+            <th class="num" data-sortable>Median vs index</th>
+            <th class="num" data-sortable>Win / Loss</th>
+            <th class="num" data-sortable>Luck check (p) <span class="tip-icon" tabindex="0" data-tip="Probability this hit rate happened by coin-flip luck. Below 0.05 suggests a real signal.">?</span></th>
+            <th>Sample status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in rows %}
+          {% set wrong_pct = (100.0 - b.hit_rate_pct) if b.hit_rate_pct is not none else none %}
+          <tr>
+            <td><strong>{{ b.label }}</strong></td>
+            <td class="num">{{ b.n_directional }}</td>
+            <td class="num up">
+              {% if b.hit_rate_pct is not none %}<strong>{{ "%.1f%%"|format(b.hit_rate_pct) }}</strong> <span class="muted">(N={{ b.n_directional }})</span>{% else %}—{% endif %}
+            </td>
+            <td class="num down">
+              {% if wrong_pct is not none %}{{ "%.1f%%"|format(wrong_pct) }} <span class="muted">(N={{ b.n_directional }})</span>{% else %}—{% endif %}
+            </td>
+            <td class="num {{ 'up' if b.median_alpha_pct is not none and b.median_alpha_pct >= 0 else 'down' }}">{{ "%+.2f%%"|format(b.median_alpha_pct) if b.median_alpha_pct is not none else "—" }}</td>
+            <td class="num">{{ "%.2fx"|format(b.payoff_ratio) if b.payoff_ratio is not none else "—" }}</td>
+            <td class="num">{{ "%.4f"|format(b.p_value) if b.p_value is not none else "—" }}</td>
+            <td>{% if b.low_sample %}<span class="dir-pill mixed">Small sample (&lt;20)</span>{% else %}<span class="dir-pill up">Reliable (20+)</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endmacro %}
+
+  {{ render_slice("By news source", lab.by_source) }}
+  {{ render_slice("Single signal vs. multiple signals agreeing", lab.by_confluence) }}
+  {{ render_slice("By market mood & volatility", lab.by_regime) }}
+  {{ render_slice("By reaction speed (published to locked)", lab.by_latency) }}
+  {{ render_slice("By business driver", lab.by_mechanism) }}
+  {{ render_slice("By world region", lab.by_hub) }}
+  {{ render_slice("Direct impact vs. ripple effect", lab.by_order) }}
+  {{ render_slice("Early call vs. already moved", lab.by_priced_in) }}
+  {{ render_slice("Normal weeks vs. earnings weeks", lab.by_confounder) }}
+  {{ render_slice("By timeframe (1 day to 3 months)", lab.by_horizon) }}
+{% endif %}
+{% endblock %}

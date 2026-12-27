@@ -1,0 +1,16 @@
+{
+  "name": "Causal Lab",
+  "short_name": "Causal Lab",
+  "description": "Global Causal Market Intelligence & Hypothesis Testing Lab",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3efe6",
+  "theme_color": "#121820",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

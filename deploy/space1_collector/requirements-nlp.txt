@@ -1,0 +1,8 @@
+# Optional self-contained CPU NLP & GGUF models for Space 1 (16 GB RAM budget: ~11–12.2 GB peak)
+# Strictly ZERO external LLM APIs.
+huggingface_hub>=0.26.0,<3.0.0
+sentence-transformers>=3.0.0,<5.0.0
+transformers>=4.46.0,<6.0.0
+gliner>=0.2.10,<1.0.0
+duckdb>=1.1.0,<2.0.0
+# llama-cpp-python>=0.3.0

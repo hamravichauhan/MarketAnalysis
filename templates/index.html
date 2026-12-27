@@ -1,0 +1,355 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Today — Causal Lab{% endblock %}
+{% block content %}
+
+<!-- 1. ANSWER-FIRST SUMMARY -->
+<section class="today-head" aria-label="Today's market summary">
+  <p class="today-kicker">
+    <span class="fresh-dot {% if freshness and freshness.is_closed %}closed{% endif %}" aria-hidden="true"></span>
+    <span>{% if today_summary.data_date %}Data as of {{ today_summary.data_date }}{% elif freshness %}{{ freshness.label }}{% else %}Latest stored market data{% endif %}</span>
+    <span>&middot;</span>
+    <span>Research only, NOT financial advice</span>
+  </p>
+  <h1 class="today-title">What moved markets</h1>
+  <p class="answer-lead">{{ today_summary.line }}</p>
+  <div class="today-meta-row">
+    <span>Mood: <strong style="color:var(--text);">{{ today_summary.mood_title }}</strong></span>
+    <a href="/briefing" class="text-link">Read the 1-minute brief {{ icon('arrow-right', 14) }}</a>
+  </div>
+</section>
+
+<!-- 2. MARKETS AT A GLANCE (Hairline 5x2 Desktop / 2x5 Phone + 20D Sparklines) -->
+{% if macro_tape %}
+<div class="section-label">
+  <span>Markets at a glance</span>
+  <a href="/macro" class="text-link" style="font-size:12.5px; text-transform:none; letter-spacing:0;">All global markets {{ icon('arrow-right', 13) }}</a>
+</div>
+<section class="markets-strip" aria-label="Major markets at a glance">
+  {% for m in macro_tape %}
+  {% set ch = m.change_1d_pct %}
+  {% set ch_cls = 'up' if (ch is not none and ch > 0.005) else ('down' if (ch is not none and ch < -0.005) else 'flat') %}
+  <a href="/macro" class="market-cell">
+    <div class="market-cell-info">
+      <div class="market-cell-top">
+        <span class="market-cell-lbl" title="{{ m.label }}">{{ m.short_label }}</span>
+      </div>
+      <div class="market-cell-mid">
+        <span class="market-cell-val">{{ m.value | fmt_num(3 if m.series_key == 'US10Y' else 2) }}</span>
+        <span class="desktop-only-spark">{% if m.spark_svg %}{{ m.spark_svg | safe }}{% endif %}</span>
+      </div>
+      <div class="market-cell-chg {{ ch_cls }}">
+        {% if ch is not none %}
+          <span aria-hidden="true">{{ '▲' if ch > 0.005 else ('▼' if ch < -0.005 else '–') }}</span> {{ "%.2f"|format(ch | abs) }}%
+        {% else %}
+          {{ m.obs_date }}
+        {% endif %}
+      </div>
+    </div>
+  </a>
+  {% endfor %}
+</section>
+{% endif %}
+
+<!-- 3. WHAT MOVED AND WHY (Quality-Gated Cards + Desktop Right Detail Panel) -->
+{% if is_default_home %}
+<div class="section-label">
+  <span>What moved and why</span>
+  <a href="/dossiers" class="text-link" style="font-size:12.5px; text-transform:none; letter-spacing:0;">All company impacts {{ icon('arrow-right', 13) }}</a>
+</div>
+
+{% if not story_cards %}
+<div class="empty-state-card" style="margin-bottom:20px;">
+  <h3 style="margin:0; font-size:17px;">No company-linked market drivers passed the quality check yet</h3>
+  <p>We only show cards here when a story links directly to a tracked company with a real business mechanism. All stories remain searchable below.</p>
+</div>
+{% else %}
+<section class="today-split" aria-label="What moved markets and why">
+  <div id="todayStoryList">
+    {% for sc in story_cards %}
+    {% set d_cls = 'up' if sc.direction == 'TAILWIND' else ('down' if sc.direction == 'HEADWIND' else 'mixed') %}
+    {% set d_arr = '▲' if sc.direction == 'TAILWIND' else ('▼' if sc.direction == 'HEADWIND' else '◆') %}
+    <article class="story-card" tabindex="0" data-story-idx="{{ loop.index0 }}" data-watch-tickers="{{ sc.watch_tickers_csv }}" aria-selected="{{ 'true' if loop.first else 'false' }}">
+      <div class="story-when">{{ sc.event_date }} &middot; {{ sc.source_count }} source{{ 's' if sc.source_count != 1 else '' }}</div>
+      <h3 class="story-title">{{ sc.title }}</h3>
+
+      <div class="story-verdict">
+        <span class="dir-pill {{ d_cls }}"><span aria-hidden="true">{{ d_arr }}</span> {{ sc.dir_label }}</span>
+        <span class="muted" style="font-size:13px;">{{ sc.company_count }} tracked {{ 'company' if sc.company_count == 1 else 'companies' }} {{ sc.dir_verb }}</span>
+      </div>
+
+      {% if sc.is_broad_impact %}
+      <div class="broad-box">
+        <div class="broad-box-head">
+          <strong>Broad impact: {{ sc.company_count }} companies</strong>
+          <a href="/events/{{ sc.slug }}#companies" class="text-link" style="font-size:12.5px;">Full list {{ icon('arrow-right', 12) }}</a>
+        </div>
+        <div class="broad-industries">
+          {% for grp in sc.industry_groups[:5] %}
+          <span class="broad-ind-pill">{{ grp.sector }} ({{ grp.count }})</span>
+          {% endfor %}
+          {% if sc.industry_groups | length > 5 %}
+          <span class="broad-ind-pill">+{{ (sc.industry_groups | length) - 5 }} more industries</span>
+          {% endif %}
+        </div>
+      </div>
+      {% else %}
+      <div class="co-chips" aria-label="Affected companies">
+        {% for co in sc.top_companies %}
+        {% set c_cls = 'up' if co.direction == 'TAILWIND' else ('down' if co.direction == 'HEADWIND' else 'mixed') %}
+        {% set c_arr = '▲' if co.direction == 'TAILWIND' else ('▼' if co.direction == 'HEADWIND' else '◆') %}
+        <a href="/companies/{{ co.ticker }}" class="co-chip {{ c_cls }}">
+          <span class="arr" aria-hidden="true">{{ c_arr }}</span>
+          <span>{{ co.short_name }}</span>
+          <span class="tk">{{ co.ticker }}</span>
+        </a>
+        {% endfor %}
+        {% if sc.extra_companies_count > 0 %}
+        <a href="/events/{{ sc.slug }}#companies" class="co-chip" style="color:var(--text-sec);">+{{ sc.extra_companies_count }} more</a>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      <div class="strength-row">
+        <span>Match strength: <strong class="strength-pill">{{ sc.match_strength }}</strong></span>
+        <span class="tip-icon" tabindex="0" data-tip="{{ sc.match_strength_tip }}">?</span>
+        <span>&middot; {{ sc.priced_in_label }}</span>
+      </div>
+
+      <details class="story-details">
+        <summary>Why this matters</summary>
+        {% if sc.why_steps %}
+        <ol class="why-list">
+          {% for st in sc.why_steps %}
+          <li><span class="why-num">{{ st.num }}</span><span>{{ st.text }}</span></li>
+          {% endfor %}
+        </ol>
+        {% endif %}
+        <p class="muted" style="font-size:13px; margin:10px 0 0;">Main driver: {{ sc.mechanism_label }}.</p>
+        {% if sc.historical_context %}
+        <p class="muted" style="font-size:12.5px; margin:6px 0 0;">{{ sc.historical_context.summary }}</p>
+        {% endif %}
+        <p style="margin:12px 0 0;"><a href="/events/{{ sc.slug }}" class="btn sm ghost">Full explanation {{ icon('arrow-right', 13) }}</a></p>
+      </details>
+    </article>
+    {% endfor %}
+  </div>
+
+  <!-- Desktop Sticky Detail Panel -->
+  <aside id="storyDetailPanel" class="detail-panel" aria-live="polite" aria-label="Selected story details"></aside>
+</section>
+{% endif %}
+{% endif %}
+
+<!-- 4. HONEST TRACK RECORD STRIP (No $100 teaser on home) -->
+<section class="record-strip" aria-label="Track record summary">
+  <div>
+    <strong>Track record</strong>
+    <span class="muted" style="margin-left:8px;">
+      {% if track_strip.graded > 0 %}
+        {{ track_strip.hit_rate_pct }}% right ({{ track_strip.hits }}/{{ track_strip.graded }} graded &middot; {{ track_strip.misses }} wrong &middot; {{ track_strip.pending }} pending).
+      {% else %}
+        {{ track_strip.total_locked }} calls locked, <strong>0 graded so far</strong> ({{ track_strip.pending }} pending their first market close). Right and wrong calls appear together.
+      {% endif %}
+    </span>
+  </div>
+  <a href="/scorecard" class="text-link">See track record {{ icon('arrow-right', 14) }}</a>
+</section>
+
+<!-- 5. ALL STORIES NEWS FEED (Excluded items remain browsable & searchable) -->
+<div class="section-label" style="margin-top:8px;">
+  <span>All stories ({{ pager.total | fmt_num }})</span>
+</div>
+
+<form method="get" action="/" class="search-form">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search any topic, company, or country (e.g. Nvidia, oil, India)..." class="search-input" aria-label="Search all news stories">
+  <button type="submit" class="btn primary">{{ icon('search', 14) }} Search</button>
+  {% if q or selected_hub or selected_origin or selected_channel or selected_tier or convergent %}
+  <a href="/" class="btn">Clear filters</a>
+  {% endif %}
+</form>
+
+<div class="filter-bar">
+  <span class="muted" style="font-size:12px; font-weight:600;">Region:</span>
+  <a href="/" class="chip {% if not selected_hub %}active{% endif %}">All</a>
+  {% for hkey, hmeta in hubs.items() %}
+  <a href="/?hub={{ hkey }}{% if selected_origin %}&origin={{ selected_origin }}{% endif %}" class="chip {% if selected_hub == hkey %}active{% endif %}">{{ hmeta.short }}</a>
+  {% endfor %}
+
+  <span class="muted" style="font-size:12px; font-weight:600; margin-left:6px;">Filter:</span>
+  <a href="/?origin=meridian{% if selected_hub %}&hub={{ selected_hub }}{% endif %}" class="chip {% if selected_origin == 'meridian' %}active{% endif %}">Geopolitics</a>
+  <a href="/?origin=extrovertnerd{% if selected_hub %}&hub={{ selected_hub }}{% endif %}" class="chip {% if selected_origin == 'extrovertnerd' %}active{% endif %}">Tech &amp; Business</a>
+  <a href="/?convergent=1" class="chip {% if convergent %}active{% endif %}">Multi-source <span class="tip-icon" tabindex="0" data-tip="Stories confirmed independently by at least two separate news feeds.">?</span></a>
+  <a href="#watchlist" class="chip js-watchlist-filter">&#9733; My Watchlist (<span class="js-watchlist-count">0</span>)</a>
+</div>
+
+<div data-lazy-feed data-lazy-batch="8" data-lazy-btn="showMoreEventsBtn">
+  <div id="watchlistEmptyNotice" class="empty-state-card" style="display:none; margin-bottom:14px;">
+    <h3>No starred companies in this list</h3>
+    <p>Star any company (&#9734;) to filter stories to your watchlist.</p>
+    <a href="/companies" class="btn sm primary">Browse companies</a>
+  </div>
+
+  {% if not events %}
+  <div class="empty-state-card">
+    <h3>No stories matched this filter</h3>
+    <p>Try clearing your filters or searching a broader term.</p>
+    <a href="/" class="btn sm primary">Show all stories</a>
+  </div>
+  {% else %}
+  <div class="editorial-feed">
+    {% for ev in events %}
+    <article class="event-row js-lazy-item {% if loop.index > 10 %}feed-card-hidden{% endif %}" data-watch-tickers="{{ ev.watch_tickers_csv }}">
+      <div class="event-meta">
+        <span>{{ ev.event_date }}</span>
+        <span>&middot; {{ ev.source_count }} source{{ 's' if ev.source_count != 1 else '' }}</span>
+        {% if ev.convergent_origins_count >= 2 %}
+        <span class="badge convergent no-dot">{{ ev.convergent_origins_count }} feeds agree</span>
+        {% endif %}
+      </div>
+      <h3 style="margin:0 0 6px; font-size:17px; font-weight:600; line-height:1.35;">
+        <a href="/events/{{ ev.slug }}">{{ ev.title }}</a>
+      </h3>
+      {% if ev.summary %}
+      <p class="event-summary">{{ ev.summary[:220] }}{% if ev.summary|length > 220 %}&hellip;{% endif %}</p>
+      {% endif %}
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px;">
+        <div class="tag-row" style="margin-top:0;">
+          {% for h in ev.hubs %}
+          <a href="/?hub={{ h }}" class="chip">{{ h | human_hub }}</a>
+          {% endfor %}
+          {% for lc in ev.linked_companies[:2] %}
+          {% set lc_cls = 'up' if lc.inferred_direction == 'TAILWIND' else ('down' if lc.inferred_direction == 'HEADWIND' else 'mixed') %}
+          {% set lc_arr = '▲' if lc.inferred_direction == 'TAILWIND' else ('▼' if lc.inferred_direction == 'HEADWIND' else '◆') %}
+          <a href="/companies/{{ lc.ticker }}" class="dir-pill {{ lc_cls }}"><span aria-hidden="true">{{ lc_arr }}</span> {{ lc.ticker }}</a>
+          {% endfor %}
+        </div>
+        <a href="/events/{{ ev.slug }}" class="text-link" style="font-size:13px;">Details {{ icon('arrow-right', 13) }}</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if events %}
+  <div style="display:flex; flex-direction:column; align-items:center; gap:8px; margin:18px 0 8px;">
+    <span id="showMoreEventsBtnCount" class="muted" style="font-size:12px;"></span>
+    {% if events | length > 10 %}
+    <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+      <button type="button" id="showMoreEventsBtn" class="btn">Load 8 More</button>
+      <button type="button" id="showMoreEventsBtnAll" class="btn ghost">Show All on Page</button>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if pager and pager.total_pages > 1 %}
+  {% set qs_base = ('&hub=' ~ selected_hub if selected_hub else '') ~ ('&origin=' ~ selected_origin if selected_origin else '') ~ ('&channel=' ~ selected_channel if selected_channel else '') ~ ('&convergent=1' if convergent else '') ~ ('&q=' ~ (q | urlencode) if q else '') %}
+  <div class="pager-bar">
+    <span class="muted" style="font-size:12.5px;">Page <strong>{{ pager.page }}</strong> of {{ pager.total_pages }} ({{ pager.total | fmt_num }} stories)</span>
+    <div class="pager-links">
+      <a href="/?page={{ pager.page - 1 }}{{ qs_base }}" class="pager-btn {% if not pager.has_prev %}disabled{% endif %}">&larr; Prev</a>
+      {% for pn in pager.pages %}
+      <a href="/?page={{ pn }}{{ qs_base }}" class="pager-btn {% if pn == pager.page %}active{% endif %}">{{ pn }}</a>
+      {% endfor %}
+      <a href="/?page={{ pager.page + 1 }}{{ qs_base }}" class="pager-btn {% if not pager.has_next %}disabled{% endif %}">Next &rarr;</a>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+{% if is_default_home and story_cards %}
+<script id="todayStoryData" type="application/json">{{ story_cards | tojson }}</script>
+<script>
+(function () {
+  var dataEl = document.getElementById('todayStoryData');
+  var panel = document.getElementById('storyDetailPanel');
+  if (!dataEl || !panel) return;
+  var stories = [];
+  try { stories = JSON.parse(dataEl.textContent || '[]'); } catch (_) { return; }
+  if (!stories.length) return;
+
+  function esc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function dirMeta(d) {
+    if (d === 'TAILWIND') return { cls: 'up', arr: '▲' };
+    if (d === 'HEADWIND') return { cls: 'down', arr: '▼' };
+    return { cls: 'mixed', arr: '◆' };
+  }
+
+  function renderPanel(idx) {
+    var s = stories[idx];
+    if (!s) return;
+    var dm = dirMeta(s.direction);
+    var stepsHtml = (s.why_steps || []).map(function (st) {
+      return '<li><span class="why-num">' + esc(st.num) + '</span><span>' + esc(st.text) + '</span></li>';
+    }).join('');
+
+    var coSection = '';
+    if (s.is_broad_impact) {
+      var inds = (s.industry_groups || []).map(function (g) {
+        return '<div class="detail-co-row"><span>' + esc(g.sector) + '</span><span class="muted">' + esc(g.count) + ' ' + (g.count === 1 ? 'company' : 'companies') + '</span></div>';
+      }).join('');
+      coSection =
+        '<div class="section-label" style="margin-top:20px;"><span>Broad impact: ' + esc(s.company_count) + ' companies</span></div>' +
+        '<div>' + inds + '</div>' +
+        '<p style="margin:10px 0 0;"><a href="/events/' + encodeURIComponent(s.slug) + '#companies" class="text-link" style="font-size:13px;">See all ' + esc(s.company_count) + ' companies &rarr;</a></p>';
+    } else {
+      var rows = (s.all_companies || []).slice(0, 6).map(function (c) {
+        var cm = dirMeta(c.direction);
+        return '<div class="detail-co-row">' +
+          '<a href="/dossiers/' + encodeURIComponent(c.dossier_id) + '" style="min-width:0;">' +
+            '<strong class="' + cm.cls + '" aria-hidden="true">' + cm.arr + '</strong> ' +
+            '<span>' + esc(c.short_name) + '</span> ' +
+            '<span class="muted" style="white-space:nowrap;">' + esc(c.ticker) + '</span>' +
+          '</a>' +
+          '<span class="muted" style="white-space:nowrap; font-size:12.5px;">' + esc(c.order_label) + ' &middot; ' + esc(c.match_strength) + '</span>' +
+        '</div>';
+      }).join('');
+      coSection = '<div class="section-label" style="margin-top:20px;"><span>Companies</span></div><div>' + rows + '</div>';
+    }
+
+    panel.innerHTML =
+      '<div class="story-when">' + esc(s.event_date) + ' &middot; ' + esc(s.source_count) + ' ' + (s.source_count === 1 ? 'source' : 'sources') + '</div>' +
+      '<h3 style="margin:4px 0 10px; font-size:18px; line-height:1.35;">' + esc(s.title) + '</h3>' +
+      '<div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">' +
+        '<span class="dir-pill ' + dm.cls + '"><span aria-hidden="true">' + dm.arr + '</span> ' + esc(s.dir_label) + '</span>' +
+        '<span class="muted" style="font-size:12.5px;">Match strength: <strong style="color:var(--text);">' + esc(s.match_strength) + '</strong> <span class="tip-icon" tabindex="0" data-tip="' + esc(s.match_strength_tip) + '">?</span></span>' +
+      '</div>' +
+      '<div class="section-label" style="margin-top:18px;"><span>Why this matters</span></div>' +
+      '<ol class="why-list">' + stepsHtml + '</ol>' +
+      '<p class="muted" style="font-size:13px; margin:10px 0 0;">' + esc(s.priced_in_label) + ' &middot; Driver: ' + esc(s.mechanism_label) + '.</p>' +
+      (s.historical_context && s.historical_context.summary ? '<p class="muted" style="font-size:12.5px; margin:8px 0 0; padding:8px 10px; background:var(--surface-tint); border-radius:8px;">' + esc(s.historical_context.summary) + '</p>' : '') +
+      coSection +
+      '<p style="margin:18px 0 0;"><a href="/events/' + encodeURIComponent(s.slug) + '" class="btn primary">Full explanation &rarr;</a></p>';
+  }
+
+  var cards = document.querySelectorAll('#todayStoryList .story-card');
+  cards.forEach(function (card) {
+    function selectCard() {
+      cards.forEach(function (c) { c.setAttribute('aria-selected', 'false'); });
+      card.setAttribute('aria-selected', 'true');
+      renderPanel(Number(card.getAttribute('data-story-idx') || 0));
+    }
+    card.addEventListener('click', function (e) {
+      if (window.innerWidth < 900) return;
+      if (e.target && e.target.closest && e.target.closest('a, button, summary, details')) return;
+      selectCard();
+    });
+    card.addEventListener('keydown', function (e) {
+      if (window.innerWidth < 900) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (e.target && e.target.closest && e.target.closest('a, button')) return;
+        e.preventDefault();
+        selectCard();
+      }
+    });
+  });
+
+  renderPanel(0);
+})();
+</script>
+{% endif %}
+
+{% endblock %}

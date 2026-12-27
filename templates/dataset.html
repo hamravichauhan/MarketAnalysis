@@ -1,0 +1,292 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Market Scoreboard &amp; Data — Causal Lab{% endblock %}
+{% block content %}
+
+<section class="today-head">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+    <div>
+      <h1>Global Market Scoreboard &amp; Data</h1>
+      <p class="today-answer">
+        Compare reliability across news sources, industries, and regions &mdash; or inspect the underlying research tables directly.
+      </p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <a href="/proof" class="btn sm primary">{{ icon('shield-check', 14) }} Daily proof</a>
+      <a href="/api/v1/proof/export.csv" class="btn sm">Download CSV</a>
+    </div>
+  </div>
+</section>
+
+<div class="metric-strip" aria-label="Database totals">
+  <div class="metric-cell">
+    <div class="metric-lbl">World news stories</div>
+    <div class="metric-val">{{ stats.events | fmt_num }}</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Tracked companies</div>
+    <div class="metric-val">{{ stats.companies | fmt_num }}</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Official filings</div>
+    <div class="metric-val">{{ stats.filings | fmt_num }}</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">5-year price records</div>
+    <div class="metric-val">{{ stats.price_bars | fmt_num }}</div>
+  </div>
+</div>
+
+<div class="grid-equal-2" style="margin-bottom:20px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Top 10 news sources by reliability (0&ndash;100)</span></div>
+    <div class="chart-box js-echart" data-chart='{{ source_board.trust_stacked_chart | tojson }}'></div>
+    <p class="chart-caption">Combined score from accuracy, pre-open detection, speed, signal quality, and uptime.</p>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title">
+      <span>All 15 industries &mdash; live score</span>
+      <span id="dsSlicePill" style="display:none;" class="slice-pill"><span id="dsSliceText"></span><button type="button" id="dsSliceClear" aria-label="Clear filter">&times;</button></span>
+    </div>
+    <div id="dsSectorChart" class="chart-box js-echart" data-chart='{{ sector_board.sector_score_chart | tojson }}'></div>
+    <p class="chart-caption">Click any industry bar to filter the All 15 Industries table below.</p>
+  </div>
+</div>
+
+<div class="grid-equal-2" style="margin-bottom:20px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Top performing news sources</span></div>
+    <div class="table-wrap" style="margin-bottom:0; box-shadow:none;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr><th data-sortable>News source</th><th data-sortable>Focus</th><th class="num" data-sortable>Score</th><th>Top companies</th></tr>
+        </thead>
+        <tbody>
+          {% for s in source_board.top_sources[:12] %}
+          {% set ts = s.trust_score or 50 %}
+          <tr>
+            <td><strong>{{ s.name }}</strong></td>
+            <td class="muted" style="font-size:12px;">{{ 'All sectors' if (s.sector or '')|upper == 'ALL' else s.sector }}</td>
+            <td class="num" data-sort="{{ ts }}">
+              <span class="score-inline">
+                <span class="score-track"><span class="score-fill {% if ts >= 65 %}good{% elif ts <= 45 %}bad{% endif %}" style="width:{{ ts | round(0) }}%;"></span></span>
+                <strong>{{ "%.0f"|format(ts) }}</strong>
+              </span>
+            </td>
+            <td class="mono" style="font-size:11.5px;">{{ (s.top_companies[:3] | join(', ')) if s.top_companies else 'Broad' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Best News Source for Each Company</span></div>
+    <div class="table-wrap" style="margin-bottom:0; box-shadow:none;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr><th data-sortable>Company</th><th>Region &amp; industry</th><th data-sortable>Best source</th><th class="num" data-sortable>Score</th></tr>
+        </thead>
+        <tbody>
+          {% if not source_board.company_source_leaders %}
+          <tr><td colspan="4" class="muted">No links yet.</td></tr>
+          {% else %}
+            {% for row in source_board.company_source_leaders[:12] %}
+            <tr>
+              <td data-sort="{{ row.ticker }}" style="white-space:nowrap;">
+                <button type="button" class="star-btn js-star-btn" data-ticker="{{ row.ticker }}" aria-label="Star {{ row.ticker }}" style="font-size:13px; padding:0 2px 0 0;">&#9734;</button>
+                <a href="/companies/{{ row.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ row.ticker }}</a>
+              </td>
+              <td class="muted" style="font-size:11.5px;">{{ row.hub | human_hub }} &middot; {{ row.sector[:14] }}</td>
+              <td style="font-size:12px;"><strong>{{ row.top_source }}</strong></td>
+              <td class="num" data-sort="{{ row.composite_score }}"><span class="dir-pill neutral" style="font-size:11.5px;">{{ "%.0f"|format(row.composite_score) }}</span></td>
+            </tr>
+            {% endfor %}
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="grid-equal-2" style="margin-bottom:24px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title">
+      <span>All 15 Industries</span>
+      <span class="muted" style="font-size:11.5px; font-weight:400;">Click a chart bar to filter</span>
+    </div>
+    <div class="table-wrap" style="margin-bottom:0; box-shadow:none;">
+      <table class="data-table compact-table" id="dsSecTable">
+        <thead>
+          <tr><th data-sortable>Industry</th><th class="num" data-sortable>Score</th><th class="num" data-sortable>1W / 1M</th><th class="num" data-sortable>Above 1Y avg</th><th>Top source</th></tr>
+        </thead>
+        <tbody>
+          {% for s in sector_board.sectors %}
+          <tr data-ds-sector="{{ s.key }}">
+            <td><a href="/companies?sector={{ s.key | urlencode }}" style="font-weight:600; text-decoration:underline;">{{ s.key }}</a></td>
+            <td class="num" data-sort="{{ s.live_score }}">
+              <span class="score-inline">
+                <span class="score-track"><span class="score-fill {% if s.live_score >= 62 %}good{% elif s.live_score <= 42 %}bad{% endif %}" style="width:{{ s.live_score | round(0) }}%;"></span></span>
+                <strong>{{ "%.0f"|format(s.live_score) }}</strong>
+              </span>
+            </td>
+            <td class="num" data-sort="{{ s.avg_return_20d_pct if s.avg_return_20d_pct is not none else -9999 }}" style="font-size:12px;">
+              <span class="{% if s.avg_return_5d_pct is not none and s.avg_return_5d_pct >= 0 %}pos{% elif s.avg_return_5d_pct is not none %}neg{% endif %}">{{ "%+.1f%%"|format(s.avg_return_5d_pct) if s.avg_return_5d_pct is not none else "—" }}</span> /
+              <span class="{% if s.avg_return_20d_pct is not none and s.avg_return_20d_pct >= 0 %}pos{% elif s.avg_return_20d_pct is not none %}neg{% endif %}">{{ "%+.1f%%"|format(s.avg_return_20d_pct) if s.avg_return_20d_pct is not none else "—" }}</span>
+            </td>
+            <td class="num" data-sort="{{ s.pct_above_sma200 if s.pct_above_sma200 is not none else -1 }}">{{ "%.0f%%"|format(s.pct_above_sma200) if s.pct_above_sma200 is not none else "—" }}</td>
+            <td class="muted" style="font-size:11.5px;">{{ s.top_source }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Regions &amp; Countries</span></div>
+    <div class="table-wrap" style="margin-bottom:14px; box-shadow:none;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr><th data-sortable>Region</th><th class="num" data-sortable>Score</th><th class="num" data-sortable>Stocks</th><th class="num" data-sortable>1W / 1M</th><th>Top stock</th></tr>
+        </thead>
+        <tbody>
+          {% for h in sector_board.hubs %}
+          <tr>
+            <td><a href="/?hub={{ h.key }}" style="font-weight:700; text-decoration:underline;">{{ h.key | human_hub }}</a></td>
+            <td class="num" data-sort="{{ h.live_score }}"><strong>{{ "%.0f"|format(h.live_score) }}</strong></td>
+            <td class="num">{{ h.company_count }}</td>
+            <td class="num" style="font-size:12px;">
+              {{ "%+.1f%%"|format(h.avg_return_5d_pct) if h.avg_return_5d_pct is not none else "—" }} /
+              {{ "%+.1f%%"|format(h.avg_return_20d_pct) if h.avg_return_20d_pct is not none else "—" }}
+            </td>
+            <td class="mono" style="font-size:11.5px;">{{ h.top_leader }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="muted" style="font-size:12px; font-weight:700; margin-bottom:8px;">By country</div>
+    <div class="table-wrap" style="margin-bottom:0; box-shadow:none;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr><th data-sortable>Country</th><th class="num" data-sortable>Score</th><th class="num" data-sortable>Stocks</th><th class="num" data-sortable>1M move</th><th>Top stock</th></tr>
+        </thead>
+        <tbody>
+          {% for cn in sector_board.countries %}
+          <tr>
+            <td class="mono" style="font-weight:700;">{{ cn.key }}</td>
+            <td class="num" data-sort="{{ cn.live_score }}"><strong>{{ "%.0f"|format(cn.live_score) }}</strong></td>
+            <td class="num">{{ cn.company_count }}</td>
+            <td class="num {% if cn.avg_return_20d_pct is not none and cn.avg_return_20d_pct >= 0 %}pos{% elif cn.avg_return_20d_pct is not none %}neg{% endif %}" data-sort="{{ cn.avg_return_20d_pct if cn.avg_return_20d_pct is not none else -9999 }}">{{ "%+.2f%%"|format(cn.avg_return_20d_pct) if cn.avg_return_20d_pct is not none else "—" }}</td>
+            <td class="mono" style="font-size:11.5px;">{{ cn.top_leader }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div id="explorer" class="section-head" style="margin-top:26px;">
+  <div>
+    <h2>Browse all data &mdash; {{ explorer.label }}</h2>
+    <p class="section-sub">Pick any research table below and filter by keyword or ticker.</p>
+  </div>
+  <span class="mono muted" style="font-size:12.5px;">{{ explorer.total_matched | fmt_num }} records</span>
+</div>
+
+<form method="get" action="/dataset#explorer" class="search-form">
+  <select name="table" class="select-input" style="font-size:13.5px;" aria-label="Select database table">
+    {% for t in overview.tables %}
+    <option value="{{ t.key }}" {% if selected_table == t.key %}selected{% endif %}>{{ t.label }} ({{ t.rows | fmt_num }})</option>
+    {% endfor %}
+  </select>
+  <input type="text" name="q" value="{{ q }}" placeholder="Filter by keyword or company ticker..." class="search-input" aria-label="Filter records">
+  <button type="submit" class="btn primary">Filter</button>
+  {% if q %}
+  <a href="/dataset?table={{ selected_table }}#explorer" class="btn">Clear</a>
+  {% endif %}
+</form>
+
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        {% for col in explorer.columns %}
+        <th>{{ col.replace('_', ' ').title() }}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% if not explorer.rows %}
+      <tr><td colspan="{{ explorer.columns | length }}" class="muted">No matching records.</td></tr>
+      {% else %}
+        {% for row in explorer.rows %}
+        <tr>
+          {% for col in explorer.columns %}
+          {% set val = row.get(col) %}
+          <td class="mono" style="font-size:12px; max-width:280px; overflow-wrap:anywhere;">
+            {% if val is none %}
+              <span class="muted">—</span>
+            {% else %}
+              {% set sval = val | string %}
+              {{ sval[:120] }}{% if sval|length > 120 %}&hellip;{% endif %}
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+<div class="pager-bar">
+  <span class="muted" style="font-size:12.5px;">
+    {% if explorer.total_matched > 0 %}
+      Showing {{ (explorer.offset + 1) | fmt_num }}&ndash;{{ ([explorer.offset + explorer.limit, explorer.total_matched] | min) | fmt_num }} of {{ explorer.total_matched | fmt_num }}
+    {% else %}
+      0 matching records
+    {% endif %}
+  </span>
+  <div class="pager-links">
+    {% if explorer.offset > 0 %}
+    <a href="/dataset?table={{ selected_table }}&q={{ q | urlencode }}&offset={{ [0, explorer.offset - explorer.limit] | max }}#explorer" class="btn sm">&larr; Previous</a>
+    {% endif %}
+    {% if explorer.offset + explorer.limit < explorer.total_matched %}
+    <a href="/dataset?table={{ selected_table }}&q={{ q | urlencode }}&offset={{ explorer.offset + explorer.limit }}#explorer" class="btn sm">Next &rarr;</a>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+(function () {
+  var chartEl = document.getElementById('dsSectorChart');
+  var pill = document.getElementById('dsSlicePill');
+  var txt = document.getElementById('dsSliceText');
+  var clr = document.getElementById('dsSliceClear');
+  var rows = document.querySelectorAll('#dsSecTable tbody tr[data-ds-sector]');
+  function reset() {
+    if (pill) pill.style.display = 'none';
+    rows.forEach(function (r) { r.style.display = ''; });
+  }
+  if (clr) clr.addEventListener('click', reset);
+  if (chartEl) {
+    chartEl.addEventListener('causal:chartclick', function (e) {
+      var nm = e.detail && e.detail.name;
+      if (!nm) return;
+      if (txt) txt.textContent = nm;
+      if (pill) pill.style.display = 'inline-flex';
+      rows.forEach(function (r) {
+        var k = r.getAttribute('data-ds-sector') || '';
+        r.style.display = k.toLowerCase().indexOf(nm.toLowerCase()) !== -1 ? '' : 'none';
+      });
+    });
+  }
+})();
+</script>
+
+{% endblock %}

@@ -1,0 +1,4 @@
+# Optional self-contained batch GGUF + analog vector libs for Space 2 (16 GB RAM budget: ~11.2 GB peak)
+# Strictly ZERO external LLM APIs.
+huggingface_hub>=0.26.0,<3.0.0
+# llama-cpp-python>=0.3.0

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Causal Lab — Design System Styleguide (Local Only)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../static/tokens.css?v=8" />
+  <link rel="stylesheet" href="../static/style.css?v=11" />
+  <script>
+    (function(){
+      try {
+        var saved = localStorage.getItem('causallab_theme');
+        if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      } catch(e){}
+    })();
+  </script>
+  <style>
+    .sg-section { margin: 28px 0 36px; padding-top: 20px; border-top: 1px solid var(--border); }
+    .sg-section-title { font-family: var(--font-serif); font-size: var(--text-h2); margin: 0 0 6px; }
+    .sg-swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .sg-swatch { background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+    .sg-swatch-bar { height: 48px; }
+    .sg-swatch-meta { padding: 8px 10px; font-size: 11px; font-family: var(--font-mono); color: var(--ink-600); }
+    .sg-swatch-meta strong { display: block; color: var(--ink-900); font-family: var(--font-sans); font-size: 12px; margin-bottom: 2px; }
+    .sg-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+    .sg-icon-cell { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px; border-radius: var(--radius-md); background: var(--surface-elevated); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-500); }
+    .sg-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <a href="#top" class="brand-lockup">
+          <span class="brand-name">Causal Lab</span>
+          <span class="brand-kicker">Design System Specimen · Local Only</span>
+        </a>
+      </div>
+      <div class="header-actions">
+        <button id="themeBtn" class="theme-toggle" type="button" title="Toggle theme">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="container main-content">
+    <div class="page-head">
+      <div class="eyebrow">Phase 1 · Editorial Intelligence Tokens &amp; Components</div>
+      <h1 class="display-title">Causal Lab Component Library</h1>
+      <p class="lead">Static local preview of the token system, fluid typography, inline SVG icons, semantic pills, data display primitives, and unified ECharts theme in both Warm Parchment (light) and Midnight Slate (dark). Specimen values below are structural placeholders only.</p>
+    </div>
+
+    <!-- 1. COLOR TOKENS -->
+    <section class="sg-section">
+      <h2 class="sg-section-title">1. Surface, Ink, Semantic &amp; 7-Step Heat Scale</h2>
+      <div class="sg-swatch-grid">
+        <div class="sg-swatch"><div class="sg-swatch-bar" style="background:var(--surface-canvas);"></div><div class="sg-swatch-meta"><strong>Canvas (Tier 1)</strong>--surface-canvas</div></div>
+        <div class="sg-swatch"><div class="sg-swatch-bar" style="background:var(--surface-tint);"></div><div class="sg-swatch-meta"><strong>Tint (Tier 2)</strong>--surface-tint</div></div>
+        <div class="sg-swatch"><div class="sg-swatch-bar" style="background:var(--surface-elevated);"></div><div class="sg-swatch-meta"><strong>Elevated (Tier 3)</strong>--surface-elevated</div></div>
+        <div class="sg-swatch"><div class="sg-swatch-bar" style="background:var(--accent);"></div><div class="sg-swatch-meta"><strong>Brand Accent</strong>--accent</div></div>
+        <div class="sg-swatch"><div class="sg-swatch-bar" style="background:var(--positive);"></div><div class="sg-swatch-meta"><strong>Boost</strong>--positive</div></div>
+        <div class="sg-swatch"><div class="sg-swatch-bar" style="background:var(--negative);"></div><div class="sg-swatch-meta"><strong>Pressure</strong>--negative</div></div>
+        <div class="sg-swatch"><div class="sg-swatch-bar" style="background:var(--warning);"></div><div class="sg-swatch-meta"><strong>Mixed / Caution</strong>--warning</div></div>
+        <div class="sg-swatch"><div class="sg-swatch-bar" style="background:var(--info);"></div><div class="sg-swatch-meta"><strong>Info / Link</strong>--info</div></div>
+      </div>
+
+      <h3 class="mt-20">7-Step Diverging Heat Tiles (WCAG AA)</h3>
+      <div class="sg-row">
+        <span class="heat-tile heat-neg-3" style="width:92px;"><strong>-3</strong><span>Strong Drop</span></span>
+        <span class="heat-tile heat-neg-2" style="width:92px;"><strong>-2</strong><span>Drop</span></span>
+        <span class="heat-tile heat-neg-1" style="width:92px;"><strong>-1</strong><span>Mild Drop</span></span>
+        <span class="heat-tile heat-flat" style="width:92px;"><strong>0</strong><span>Flat</span></span>
+        <span class="heat-tile heat-pos-1" style="width:92px;"><strong>+1</strong><span>Mild Gain</span></span>
+        <span class="heat-tile heat-pos-2" style="width:92px;"><strong>+2</strong><span>Gain</span></span>
+        <span class="heat-tile heat-pos-3" style="width:92px;"><strong>+3</strong><span>Strong Gain</span></span>
+      </div>
+    </section>
+
+    <!-- 2. TYPOGRAPHY -->
+    <section class="sg-section">
+      <h2 class="sg-section-title">2. Fluid Editorial Typography</h2>
+      <div class="card">
+        <div class="eyebrow">Eyebrow / Micro Uppercase · IBM Plex Mono</div>
+        <div style="font-family:var(--font-serif);font-size:var(--text-display);font-weight:700;line-height:1.08;margin:6px 0;">Display Headline in Newsreader</div>
+        <div style="font-family:var(--font-serif);font-size:var(--text-h1);font-weight:600;margin:6px 0;">H1 Section Headline · Editorial Intelligence</div>
+        <div style="font-family:var(--font-serif);font-size:var(--text-h2);font-weight:600;margin:6px 0;">H2 Card Title · Clear hierarchy without clutter</div>
+        <p style="font-size:var(--text-body);color:var(--ink-700);margin:8px 0;">Body text in Inter (15px base, 1.58 line-height). Numbers use <code class="mono">IBM Plex Mono</code> with <code class="mono">tabular-nums</code>: <strong class="mono">01,234.56</strong> vs <strong class="mono">98,765.43</strong>.</p>
+      </div>
+    </section>
+
+    <!-- 3. BADGES, DELTA CHIPS, METERS, CONTROLS -->
+    <section class="sg-section">
+      <h2 class="sg-section-title">3. Pills, Delta Chips, Impact Meter, Tooltips &amp; Controls</h2>
+      <div class="card">
+        <div class="sg-row">
+          <span class="badge badge-pos">Likely Boost</span>
+          <span class="badge badge-neg">Likely Pressure</span>
+          <span class="badge badge-warn">Mixed Signals</span>
+          <span class="badge badge-info">Multi-Source</span>
+          <span class="badge badge-neutral">Neutral</span>
+        </div>
+        <div class="sg-row">
+          <span class="delta-chip up">▲ +2.4%</span>
+          <span class="delta-chip down">▼ -1.8%</span>
+          <span class="delta-chip flat">• 0.0%</span>
+          <span class="impact-meter" aria-label="Specimen impact meter 82 out of 100">
+            <span class="impact-meter-track"><span class="impact-meter-fill high" style="width:82%;"></span></span>
+            <span>82/100</span>
+          </span>
+          <span class="impact-meter">
+            <span class="impact-meter-track"><span class="impact-meter-fill" style="width:54%;"></span></span>
+            <span>54/100</span>
+          </span>
+          <span class="tip-icon" tabindex="0" data-tip="Plain-English tooltip explaining a metric on hover or keyboard focus.">?</span>
+        </div>
+        <div class="sg-row">
+          <div class="segmented" role="tablist">
+            <button class="seg-item active" type="button">Overview</button>
+            <button class="seg-item" type="button">Companies</button>
+            <button class="seg-item" type="button">Industries</button>
+            <button class="seg-item" type="button">What-If</button>
+          </div>
+          <button class="btn-primary" type="button">Primary CTA →</button>
+          <button class="btn-secondary" type="button">Secondary Action</button>
+          <button class="btn-ghost" type="button">Ghost Action</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 4-STEP CHAIN, HASH CHAIN, PENDING 3-STEP & EMPTY STATE -->
+    <section class="sg-section">
+      <h2 class="sg-section-title">4. Causal 4-Step Chain, Hash Chain &amp; Pending State</h2>
+      <div class="step-chain">
+        <div class="step-node"><div class="step-num">Step 1 · Event</div><div class="step-title">Trigger headline</div><div class="step-desc">Verified primary source or macro shock event.</div></div>
+        <div class="step-node"><div class="step-num">Step 2 · Channel</div><div class="step-title">Economic path</div><div class="step-desc">Input cost, freight route, demand, or export policy.</div></div>
+        <div class="step-node"><div class="step-num">Step 3 · Company Line</div><div class="step-title">Revenue / Margin</div><div class="step-desc">Mapped from verified revenue &amp; cost exposure profile.</div></div>
+        <div class="step-node"><div class="step-num">Step 4 · Verdict</div><div class="step-title">Locked call</div><div class="step-desc">Timestamped before next close for fair grading.</div></div>
+      </div>
+
+      <h3 class="mt-20">SHA-256 Proof Hash-Chain Strip</h3>
+      <div class="hash-chain">
+        <div class="hash-block verified"><div class="hb-date">Day 1</div><div class="hb-hash">a9f3…10bc</div><div class="hb-meta">Sealed</div></div>
+        <span class="hash-link" aria-hidden="true">→</span>
+        <div class="hash-block verified"><div class="hb-date">Day 2</div><div class="hb-hash">4e8d…77aa</div><div class="hb-meta">Linked</div></div>
+        <span class="hash-link" aria-hidden="true">→</span>
+        <div class="hash-block verified"><div class="hb-date">Day 3</div><div class="hb-hash">9c02…f41e</div><div class="hb-meta">Verified</div></div>
+      </div>
+
+      <div class="grid-equal-2 mt-20">
+        <div class="pending-card">
+          <h4>Waiting for Next Market Close</h4>
+          <p class="small muted">Specimen of the 3-step pending card shown before forward calls settle.</p>
+          <div class="pending-steps">
+            <div class="pending-step done"><strong>1. Locked at T=0</strong><span>Timestamped &amp; frozen</span></div>
+            <div class="pending-step active"><strong>2. Next Close</strong><span>Benchmark recorded</span></div>
+            <div class="pending-step"><strong>3. Graded</strong><span>1D · 1W · 1M · 3M</span></div>
+          </div>
+        </div>
+        <div class="empty-state-card">
+          <div class="empty-icon">◎</div>
+          <h4>No Matching Records Yet</h4>
+          <p>Designed empty state explaining why nothing is shown and what action to take next.</p>
+          <button class="btn-secondary mt-12" type="button">Reset Filters</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. UNIFIED ECHARTS THEME -->
+    <section class="sg-section">
+      <h2 class="sg-section-title">5. Unified ECharts Theme (Light &amp; Dark Synced)</h2>
+      <div class="grid-equal-2">
+        <div class="card">
+          <h3>Horizontal Diverging Bar Specimen</h3>
+          <div class="js-echart" style="height:240px;" data-chart='{"type":"hbar","title":"Specimen Diverging Bars","labels":["Alpha","Beta","Gamma","Delta"],"values":[2.4,1.1,-0.9,-2.1],"suffix":"%","zeroLine":true,"tooltip":"Specimen value"}'></div>
+          <p class="chart-caption">Bars to the right of zero indicate positive sensitivity; bars to the left indicate pressure.</p>
+        </div>
+        <div class="card">
+          <h3>Scatter with Quadrant Labels Specimen</h3>
+          <div class="js-echart" style="height:240px;" data-chart='{"type":"scatter","title":"Specimen Momentum Quadrants","xName":"Short-Term (%)","yName":"Medium-Term (%)","quadrants":true,"points":[{"name":"Tech","value":[2.5,4.2],"color":"#0f7b4c"},{"name":"Energy","value":[-1.8,2.1],"color":"#2457a6"},{"name":"Auto","value":[-2.4,-3.1],"color":"#b82a20"},{"name":"Pharma","value":[1.4,-1.2],"color":"#a86408"}]}'></div>
+          <p class="chart-caption">Top-right quadrant highlights groups strengthening over both short and medium windows.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../static/echarts.common.min.js" defer></script>
+  <script src="../static/charts.js?v=13" defer></script>
+  <script src="../static/ux.js?v=5" defer></script>
+</body>
+</html>

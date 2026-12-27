@@ -1,0 +1,240 @@
+/* ==========================================================================
+ * Causal Lab — Answer-First Calm Research Design Tokens (v9)
+ * Self-hosted Inter (tabular numbers) + Newsreader (logo only).
+ * Exact WCAG AA verified Light & Dark palettes.
+ * ========================================================================== */
+
+@font-face {
+  font-family: "Inter";
+  src: url("/static/fonts/inter-var-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  src: url("/static/fonts/newsreader-logo-latin.woff2") format("woff2");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* 1. Approved Light Palette */
+  --bg: #F7F8FA;
+  --card: #FFFFFF;
+  --text: #17202A;
+  --text-sec: #5B6673;
+  --accent: #3B4CCA;
+  --accent-dark: #2E3DA8;
+  --accent-text: #FFFFFF;
+  --accent-soft: #EEF0FA;
+  --accent-ring: rgba(59, 76, 202, 0.28);
+
+  /* Direction Semantics ONLY (always paired with arrow or word) */
+  --up: #137A4B;
+  --up-bg: #E7F5EE;
+  --up-border: rgba(19, 122, 75, 0.22);
+  --down: #B42318;
+  --down-bg: #FCECEB;
+  --down-border: rgba(180, 35, 24, 0.22);
+  --mixed: #8A5A00;
+  --mixed-bg: #FDF4E3;
+  --mixed-border: rgba(138, 90, 0, 0.24);
+  --info: #3B4CCA;
+  --info-bg: #EEF0FA;
+  --info-border: rgba(59, 76, 202, 0.22);
+
+  /* Neutral Surfaces & Thin Dividers */
+  --surface-canvas: var(--bg);
+  --surface-tint: #EEF0F6;
+  --surface-elevated: var(--card);
+  --surface-inset: #E5E9F0;
+  --surface-overlay: rgba(23, 32, 42, 0.52);
+
+  --line: #E3E7EC;
+  --line-strong: #C5CDD8;
+  --card-border: #E3E7EC;
+  --neutral-bg: #EEF0F6;
+
+  /* Ink Scale */
+  --ink-900: #17202A;
+  --ink-800: #263240;
+  --ink-700: #3E4C5C;
+  --ink-600: #5B6673;
+  --ink-500: #697583;
+  --ink-400: #8B96A4;
+
+  /* Backwards-compatible variable aliases for existing templates */
+  --paper: var(--bg);
+  --white: var(--card);
+  --surface-subtle: var(--surface-tint);
+  --ink: var(--text);
+  --muted: var(--text-sec);
+  --subtle: var(--ink-500);
+  --boost: var(--up);
+  --boost-bg: var(--up-bg);
+  --boost-border: var(--up-border);
+  --pressure: var(--down);
+  --pressure-bg: var(--down-bg);
+  --pressure-border: var(--down-border);
+  --tailwind: var(--up);
+  --tailwind-bg: var(--up-bg);
+  --headwind: var(--down);
+  --headwind-bg: var(--down-bg);
+
+  /* 7-Step Heat-Grid Scale (WCAG AA contrast pairs) */
+  --heat-pos-3: #137A4B;
+  --heat-pos-3-ink: #FFFFFF;
+  --heat-pos-2: #1E945E;
+  --heat-pos-2-ink: #FFFFFF;
+  --heat-pos-1: #D9EFE4;
+  --heat-pos-1-ink: #0E5836;
+  --heat-flat: #EEF0F6;
+  --heat-flat-ink: #5B6673;
+  --heat-neg-1: #FADAD7;
+  --heat-neg-1-ink: #8C1A11;
+  --heat-neg-2: #CC3326;
+  --heat-neg-2-ink: #FFFFFF;
+  --heat-neg-3: #B42318;
+  --heat-neg-3-ink: #FFFFFF;
+  --heat-mixed: #F7E6C2;
+  --heat-mixed-ink: #6B4500;
+
+  /* Typography — Inter everywhere (tabular nums); Newsreader ONLY for logo */
+  --font-logo: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: var(--font-sans);
+  --mono: var(--font-sans);
+
+  --text-display: clamp(1.65rem, 2.5vw, 2.1rem);
+  --text-h1: clamp(1.45rem, 2vw, 1.85rem);
+  --text-h2: clamp(1.12rem, 1.4vw, 1.32rem);
+  --text-h3: 1.02rem;
+  --text-body: 0.96875rem;
+  --text-sm: 0.84375rem;
+  --text-xs: 0.78125rem;
+  --text-micro: 0.71875rem;
+
+  /* Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* Elevation (subtle in light, flat border in dark) */
+  --elev-0: none;
+  --elev-1: 0 1px 2px rgba(23, 32, 42, 0.04);
+  --elev-2: 0 2px 8px rgba(23, 32, 42, 0.06);
+  --elev-3: 0 12px 32px rgba(23, 32, 42, 0.14);
+  --card-shadow: var(--elev-1);
+  --card-shadow-hover: var(--elev-2);
+
+  /* Motion */
+  --dur-fast: 120ms;
+  --dur-med: 180ms;
+  --dur-slow: 260ms;
+  --ease-std: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emph: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Z-Index & Layout */
+  --z-sticky: 10;
+  --z-header: 40;
+  --z-tooltip: 60;
+  --z-drawer: 75;
+  --z-modal: 85;
+  --z-progress: 92;
+  --z-toast: 96;
+
+  --shell-max: 1180px;
+  --shell-pad: 20px;
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  /* Approved Dark Palette */
+  --bg: #12161C;
+  --card: #1B212A;
+  --text: #E8EBEF;
+  --text-sec: #9AA5B1;
+  --accent: #8E9BFF;
+  --accent-dark: #A9B3FF;
+  --accent-text: #12161C;
+  --accent-soft: rgba(142, 155, 255, 0.14);
+  --accent-ring: rgba(142, 155, 255, 0.36);
+
+  --up: #4CC38A;
+  --up-bg: rgba(76, 195, 138, 0.14);
+  --up-border: rgba(76, 195, 138, 0.28);
+  --down: #FF7A70;
+  --down-bg: rgba(255, 122, 112, 0.14);
+  --down-border: rgba(255, 122, 112, 0.28);
+  --mixed: #E5B454;
+  --mixed-bg: rgba(229, 180, 84, 0.14);
+  --mixed-border: rgba(229, 180, 84, 0.28);
+  --info: #8E9BFF;
+  --info-bg: rgba(142, 155, 255, 0.14);
+  --info-border: rgba(142, 155, 255, 0.28);
+
+  --surface-canvas: var(--bg);
+  --surface-tint: #232A35;
+  --surface-elevated: var(--card);
+  --surface-inset: #28313E;
+  --surface-overlay: rgba(6, 9, 14, 0.72);
+
+  --line: #2A323D;
+  --line-strong: #3E4A59;
+  --card-border: #2A323D;
+  --neutral-bg: #232A35;
+
+  --ink-900: #E8EBEF;
+  --ink-800: #D1D8DF;
+  --ink-700: #B6C0CB;
+  --ink-600: #9AA5B1;
+  --ink-500: #8794A2;
+  --ink-400: #6D7A89;
+
+  --heat-pos-3: #176E45;
+  --heat-pos-3-ink: #F2FFF8;
+  --heat-pos-2: #228A59;
+  --heat-pos-2-ink: #F2FFF8;
+  --heat-pos-1: #1A3A2B;
+  --heat-pos-1-ink: #8DE0B6;
+  --heat-flat: #232A35;
+  --heat-flat-ink: #9AA5B1;
+  --heat-neg-1: #472421;
+  --heat-neg-1-ink: #FFA59E;
+  --heat-neg-2: #B8352B;
+  --heat-neg-2-ink: #FFF7F6;
+  --heat-neg-3: #962118;
+  --heat-neg-3-ink: #FFF7F6;
+  --heat-mixed: #453717;
+  --heat-mixed-ink: #F0CB7D;
+
+  --elev-1: none;
+  --elev-2: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --elev-3: 0 14px 36px rgba(0, 0, 0, 0.52);
+
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-med: 0ms;
+    --dur-slow: 0ms;
+  }
+}

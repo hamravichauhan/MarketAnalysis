@@ -1,0 +1,67 @@
+name: Causal Lab $0 Daily Refresh & Static Space Deploy
+
+on:
+  schedule:
+    # Run twice daily on weekdays (02:30 UTC pre-Asia/India open, 13:30 UTC pre-US open)
+    - cron: "30 2,13 * * 1-5"
+  workflow_dispatch:
+
+jobs:
+  refresh_and_deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install core dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install huggingface_hub
+
+      - name: Run isolated guardrail test suite (TESTING=1)
+        env:
+          TESTING: "1"
+        run: pytest -v
+
+      - name: Restore latest SQLite DB from private HF Dataset (if configured)
+        if: ${{ secrets.HF_TOKEN != '' && secrets.CAUSAL_HF_VAULT_REPO != '' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          CAUSAL_HF_VAULT_REPO: ${{ secrets.CAUSAL_HF_VAULT_REPO }}
+        run: |
+          python -c "from hf_sync import restore_from_hf_dataset; print(restore_from_hf_dataset(role='collector'))"
+
+      - name: Run daily collector + analyst pipeline & seal SHA-256 Proof Ledger
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          CAUSAL_HF_VAULT_REPO: ${{ secrets.CAUSAL_HF_VAULT_REPO }}
+          CAUSAL_HF_SCORECARD_REPO: ${{ secrets.CAUSAL_HF_SCORECARD_REPO }}
+        run: python worker.py --once --sync-hf
+
+      - name: Build zero-sleep static edition (dist/)
+        run: python build_static.py --out dist
+
+      - name: Deploy dist/ to free Hugging Face Static Space (if configured)
+        if: ${{ secrets.HF_TOKEN != '' && secrets.CAUSAL_HF_STATIC_SPACE != '' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          CAUSAL_HF_STATIC_SPACE: ${{ secrets.CAUSAL_HF_STATIC_SPACE }}
+        run: |
+          python -c "
+          import os
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ['HF_TOKEN'])
+          api.upload_folder(
+              folder_path='dist',
+              repo_id=os.environ['CAUSAL_HF_STATIC_SPACE'],
+              repo_type='space',
+              commit_message='Automated Causal Lab static build',
+              delete_patterns='*',
+          )
+          print('Deployed dist/ to', os.environ['CAUSAL_HF_STATIC_SPACE'])
+          "

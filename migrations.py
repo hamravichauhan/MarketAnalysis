@@ -1,0 +1,448 @@
+"""
+Causal Lab — Reversible SQLite Schema Migrations with Verified Backups.
+
+Every up()/down() takes an atomic `.backup()` snapshot verified via
+`PRAGMA integrity_check` before modifying schema.
+"""
+
+import os
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any, Dict, List
+
+import config as _cfg
+
+MIGRATION_ID = "001_phase1_enrichment_columns"
+MIGRATION_002_ID = "002_tier_b_filings_and_prices"
+MIGRATION_003_ID = "003_tier_c_causal_and_scorecard"
+MIGRATION_004_ID = "004_phase4a_15sectors_and_scientific_upgrades"
+MIGRATION_005_ID = "005_phase4b_governance_backtracking_analogs"
+MIGRATION_006_ID = "006_phase4e_daily_accuracy_proof_ledger"
+
+
+def _connect(db_path: str) -> sqlite3.Connection:
+    target = _cfg.get_db_path(db_path)
+    conn = sqlite3.connect(target, timeout=15.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON;")
+    conn.execute("PRAGMA busy_timeout=15000;")
+    return conn
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> List[str]:
+    return [str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+
+
+def _ensure_migrations_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version      TEXT PRIMARY KEY,
+            applied_at   TEXT NOT NULL,
+            notes        TEXT DEFAULT ''
+        );
+        """
+    )
+
+
+def backup_before_migration(db_path: str, tag: str = "pre_migration") -> str:
+    """Creates an atomic verified SQLite backup prior to schema migration."""
+    target = _cfg.get_db_path(db_path)
+    if not os.path.exists(target):
+        raise FileNotFoundError(f"Database not found at {target}")
+    parent = os.path.dirname(os.path.abspath(target))
+    backup_dir = os.path.join(parent, "backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    snap_path = os.path.join(backup_dir, f"causal_lab_{tag}_{ts}.db")
+
+    src = sqlite3.connect(target, timeout=15.0)
+    dst = sqlite3.connect(snap_path)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+    chk = sqlite3.connect(snap_path, timeout=10.0)
+    try:
+        res = chk.execute("PRAGMA integrity_check;").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            raise RuntimeError(f"Pre-migration backup failed integrity_check: {snap_path}")
+    finally:
+        chk.close()
+    return snap_path
+
+
+def up(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Applies migration 001 idempotently after creating a verified backup."""
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="up_001") if create_backup else ""
+    conn = _connect(target)
+    added_cols: List[str] = []
+    try:
+        _ensure_migrations_table(conn)
+        already = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = ? LIMIT 1",
+            (MIGRATION_ID,),
+        ).fetchone()
+
+        ec_cols = _table_columns(conn, "event_clusters")
+        if "analyst_notes" not in ec_cols:
+            conn.execute("ALTER TABLE event_clusters ADD COLUMN analyst_notes TEXT NOT NULL DEFAULT '';")
+            added_cols.append("event_clusters.analyst_notes")
+
+        co_cols = _table_columns(conn, "companies")
+        if "last_verified_at" not in co_cols:
+            conn.execute("ALTER TABLE companies ADD COLUMN last_verified_at TEXT NOT NULL DEFAULT '';")
+            added_cols.append("companies.last_verified_at")
+
+        if not already:
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at, notes) VALUES (?, ?, ?)",
+                (
+                    MIGRATION_ID,
+                    datetime.now(timezone.utc).isoformat(),
+                    "Added event_clusters.analyst_notes and companies.last_verified_at",
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "status": "applied" if not already else "already_applied",
+        "version": MIGRATION_ID,
+        "backup_path": backup_path,
+        "added_columns": added_cols,
+    }
+
+
+def down(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Reverts migration 001 cleanly while preserving all rows, FTS5, and DB integrity."""
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="down_001") if create_backup else ""
+    conn = _connect(target)
+    removed_cols: List[str] = []
+    try:
+        ec_cols = _table_columns(conn, "event_clusters")
+        if "analyst_notes" in ec_cols:
+            conn.execute("ALTER TABLE event_clusters DROP COLUMN analyst_notes;")
+            removed_cols.append("event_clusters.analyst_notes")
+
+        co_cols = _table_columns(conn, "companies")
+        if "last_verified_at" in co_cols:
+            conn.execute("ALTER TABLE companies DROP COLUMN last_verified_at;")
+            removed_cols.append("companies.last_verified_at")
+
+        conn.execute("DELETE FROM schema_migrations WHERE version = ?", (MIGRATION_ID,))
+        res = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            raise RuntimeError(f"Post-down integrity check failed: {res}")
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "status": "reverted",
+        "version": MIGRATION_ID,
+        "backup_path": backup_path,
+        "removed_columns": removed_cols,
+    }
+
+
+def up_002(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Records & ensures Tier B tables (corporate_filings, insider_transactions, fundamentals, OHLCV, earnings)."""
+    import db as _db
+
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="up_002") if create_backup else ""
+    _db.init_db(target, force=True)
+    conn = _connect(target)
+    try:
+        _ensure_migrations_table(conn)
+        already = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = ? LIMIT 1",
+            (MIGRATION_002_ID,),
+        ).fetchone()
+        if not already:
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at, notes) VALUES (?, ?, ?)",
+                (
+                    MIGRATION_002_ID,
+                    datetime.now(timezone.utc).isoformat(),
+                    "Tier B tables: corporate_filings, insider_transactions, company_fundamentals, market_prices_daily, earnings_calendar",
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "applied" if not already else "already_applied",
+        "version": MIGRATION_002_ID,
+        "backup_path": backup_path,
+    }
+
+
+def down_002(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Reverts migration 002 cleanly with pre-migration backup and integrity check."""
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="down_002") if create_backup else ""
+    conn = _connect(target)
+    try:
+        for tbl in (
+            "insider_transactions",
+            "corporate_filings",
+            "company_fundamentals",
+            "market_prices_daily",
+            "earnings_calendar",
+        ):
+            conn.execute(f"DROP TABLE IF EXISTS {tbl};")
+        conn.execute("DELETE FROM schema_migrations WHERE version = ?", (MIGRATION_002_ID,))
+        res = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            raise RuntimeError(f"Post-down_002 integrity check failed: {res}")
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "reverted",
+        "version": MIGRATION_002_ID,
+        "backup_path": backup_path,
+    }
+
+
+def up_003(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Records & ensures Tier C tables (links, dossiers, immutable paper_hypotheses, grades)."""
+    import db as _db
+
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="up_003") if create_backup else ""
+    _db.init_db(target, force=True)
+    conn = _connect(target)
+    try:
+        _ensure_migrations_table(conn)
+        already = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = ? LIMIT 1",
+            (MIGRATION_003_ID,),
+        ).fetchone()
+        if not already:
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at, notes) VALUES (?, ?, ?)",
+                (
+                    MIGRATION_003_ID,
+                    datetime.now(timezone.utc).isoformat(),
+                    "Tier C tables: event_company_links, causal_dossiers, paper_hypotheses (+immutability trigger), hypothesis_grades",
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "applied" if not already else "already_applied",
+        "version": MIGRATION_003_ID,
+        "backup_path": backup_path,
+    }
+
+
+def down_003(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Reverts migration 003 cleanly with pre-migration backup and integrity check."""
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="down_003") if create_backup else ""
+    conn = _connect(target)
+    try:
+        conn.execute("DROP TRIGGER IF EXISTS paper_hypotheses_immutable_t0;")
+        for tbl in ("hypothesis_grades", "paper_hypotheses", "causal_dossiers", "event_company_links"):
+            conn.execute(f"DROP TABLE IF EXISTS {tbl};")
+        conn.execute("DELETE FROM schema_migrations WHERE version = ?", (MIGRATION_003_ID,))
+        res = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            raise RuntimeError(f"Post-down_003 integrity check failed: {res}")
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "reverted",
+        "version": MIGRATION_003_ID,
+        "backup_path": backup_path,
+    }
+
+
+def up_004(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Records & ensures Phase 4A tables and additive columns (regimes, empirical betas, TWSE rev, filing enrichments)."""
+    import db as _db
+
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="up_004") if create_backup else ""
+    _db.init_db(target, force=True)
+    conn = _connect(target)
+    try:
+        _ensure_migrations_table(conn)
+        already = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = ? LIMIT 1",
+            (MIGRATION_004_ID,),
+        ).fetchone()
+        if not already:
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at, notes) VALUES (?, ?, ?)",
+                (
+                    MIGRATION_004_ID,
+                    datetime.now(timezone.utc).isoformat(),
+                    "Phase 4A: market_regimes, company_macro_betas, taiwan_monthly_revenue, filing_enrichments, nse_block_deals + novelty/confluence/latency/regime columns",
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "applied" if not already else "already_applied",
+        "version": MIGRATION_004_ID,
+        "backup_path": backup_path,
+    }
+
+
+def down_004(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Reverts Phase 4A tables cleanly with verified backup and PRAGMA integrity_check."""
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="down_004") if create_backup else ""
+    conn = _connect(target)
+    try:
+        for tbl in (
+            "market_regimes",
+            "company_macro_betas",
+            "taiwan_monthly_revenue",
+            "filing_enrichments",
+            "nse_block_deals",
+        ):
+            conn.execute(f"DROP TABLE IF EXISTS {tbl};")
+        conn.execute("DELETE FROM schema_migrations WHERE version = ?", (MIGRATION_004_ID,))
+        res = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            raise RuntimeError(f"Post-down_004 integrity check failed: {res}")
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "reverted",
+        "version": MIGRATION_004_ID,
+        "backup_path": backup_path,
+    }
+
+
+def up_005(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Records & ensures Phase 4B tables (EOD backtracking, source governance & trust, 5Y analog base rates)."""
+    import db as _db
+
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="up_005") if create_backup else ""
+    _db.init_db(target, force=True)
+    conn = _connect(target)
+    try:
+        _ensure_migrations_table(conn)
+        already = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = ? LIMIT 1",
+            (MIGRATION_005_ID,),
+        ).fetchone()
+        if not already:
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at, notes) VALUES (?, ?, ?)",
+                (
+                    MIGRATION_005_ID,
+                    datetime.now(timezone.utc).isoformat(),
+                    "Phase 4B: eod_move_attributions, source_registry, source_fetch_logs, source_trust_scores, source_discovery_proposals, historical_analog_base_rates",
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "applied" if not already else "already_applied",
+        "version": MIGRATION_005_ID,
+        "backup_path": backup_path,
+    }
+
+
+def down_005(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Reverts Phase 4B tables cleanly with verified backup and integrity check."""
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="down_005") if create_backup else ""
+    conn = _connect(target)
+    try:
+        for tbl in (
+            "eod_move_attributions",
+            "source_registry",
+            "source_fetch_logs",
+            "source_trust_scores",
+            "source_discovery_proposals",
+            "historical_analog_base_rates",
+        ):
+            conn.execute(f"DROP TABLE IF EXISTS {tbl};")
+        conn.execute("DELETE FROM schema_migrations WHERE version = ?", (MIGRATION_005_ID,))
+        res = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            raise RuntimeError(f"Post-down_005 integrity check failed: {res}")
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "reverted",
+        "version": MIGRATION_005_ID,
+        "backup_path": backup_path,
+    }
+
+
+def up_006(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Records & ensures Phase 4E tamper-evident Daily Real-Market Accuracy Proof Ledger tables."""
+    import db as _db
+
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="up_006") if create_backup else ""
+    _db.init_db(target, force=True)
+    conn = _connect(target)
+    try:
+        _ensure_migrations_table(conn)
+        already = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = ? LIMIT 1",
+            (MIGRATION_006_ID,),
+        ).fetchone()
+        if not already:
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at, notes) VALUES (?, ?, ?)",
+                (
+                    MIGRATION_006_ID,
+                    datetime.now(timezone.utc).isoformat(),
+                    "Phase 4E: daily_accuracy_proof_ledger (+immutability triggers) & source_trust_history",
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "applied" if not already else "already_applied",
+        "version": MIGRATION_006_ID,
+        "backup_path": backup_path,
+    }
+
+
+def down_006(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Reverts Phase 4E tables & triggers cleanly with verified backup and PRAGMA integrity_check."""
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="down_006") if create_backup else ""
+    conn = _connect(target)
+    try:
+        conn.execute("DROP TRIGGER IF EXISTS daily_proof_immutable_update;")
+        conn.execute("DROP TRIGGER IF EXISTS daily_proof_immutable_delete;")
+        conn.execute("DROP TABLE IF EXISTS daily_accuracy_proof_ledger;")
+        conn.execute("DROP TABLE IF EXISTS source_trust_history;")
+        conn.execute("DELETE FROM schema_migrations WHERE version = ?", (MIGRATION_006_ID,))
+        res = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            raise RuntimeError(f"Post-down_006 integrity check failed: {res}")
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "reverted",
+        "version": MIGRATION_006_ID,
+        "backup_path": backup_path,
+    }

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}All Company Impacts — Causal Lab{% endblock %}
+{% block content %}
+
+<header class="today-head" style="padding-bottom:16px; margin-bottom:18px;">
+  <p class="today-kicker" style="margin-bottom:4px;">{{ pager.total | fmt_num if pager else (dossiers | length) }} company impact breakdowns &middot; Research only, NOT financial advice</p>
+  <h1 class="today-title" style="margin-bottom:4px;">All company impacts</h1>
+  <p class="muted" style="margin:0; font-size:15px;">Step-by-step cause and effect linking world news and filings to specific companies.</p>
+</header>
+
+<div class="filter-bar compact">
+  <span class="muted" style="font-size:12px; font-weight:600;">Region:</span>
+  <a href="/dossiers" class="chip {% if not selected_hub %}active{% endif %}">All</a>
+  {% for hkey, hmeta in hubs.items() %}
+  <a href="/dossiers?hub={{ hkey }}{% if selected_direction %}&direction={{ selected_direction }}{% endif %}" class="chip {% if selected_hub == hkey %}active{% endif %}">{{ hmeta.short }}</a>
+  {% endfor %}
+
+  <span class="muted" style="font-size:12px; font-weight:600; margin-left:6px;">Direction:</span>
+  <a href="/dossiers?direction=TAILWIND{% if selected_hub %}&hub={{ selected_hub }}{% endif %}" class="chip {% if selected_direction == 'TAILWIND' %}active{% endif %}">Boost</a>
+  <a href="/dossiers?direction=HEADWIND{% if selected_hub %}&hub={{ selected_hub }}{% endif %}" class="chip {% if selected_direction == 'HEADWIND' %}active{% endif %}">Pressure</a>
+  <a href="/dossiers?order_type=1ST_ORDER" class="chip {% if selected_order == '1ST_ORDER' %}active{% endif %}">Direct</a>
+  <a href="/dossiers?order_type=2ND_ORDER" class="chip {% if selected_order == '2ND_ORDER' %}active{% endif %}">Ripple</a>
+  <a href="#watchlist" class="chip js-watchlist-filter" style="margin-left:auto;">&#9733; Watchlist (<span class="js-watchlist-count">0</span>)</a>
+</div>
+
+<div id="watchlistEmptyNotice" class="empty-state-card" style="display:none; margin-bottom:14px;">
+  <h3>No company impacts match your watchlist</h3>
+  <p>Star any company (&#9734;) to filter this list to companies you follow.</p>
+  <a href="/companies" class="btn sm primary">Browse companies</a>
+</div>
+
+{% if not dossiers %}
+<div class="empty-state-card">
+  <h3>No company impacts matched this filter</h3>
+  <p>Try clearing one of the active filters to see all breakdowns.</p>
+  <a href="/dossiers" class="btn sm primary">Show all impacts</a>
+</div>
+{% else %}
+  <div data-lazy-feed data-lazy-batch="12" data-lazy-btn="showMoreDossiersBtn">
+    <div id="dossiersCollection" class="editorial-feed">
+    {% for d in dossiers %}
+    {% set d_cls = 'up' if d.direction == 'TAILWIND' else ('down' if d.direction == 'HEADWIND' else 'mixed') %}
+    {% set d_arr = '▲' if d.direction == 'TAILWIND' else ('▼' if d.direction == 'HEADWIND' else '◆') %}
+    <article class="event-row js-lazy-item {% if loop.index > 12 %}feed-card-hidden{% endif %}" data-watch-tickers="{{ d.ticker }}">
+      <div class="event-meta">
+        <a href="/companies/{{ d.ticker }}" style="font-weight:700; color:var(--text);">{{ d.ticker }}</a>
+        <span>&middot; {{ d.hub | human_hub }}</span>
+        <span class="dir-pill {{ d_cls }}"><span aria-hidden="true">{{ d_arr }}</span> {{ d.direction | human_dir }}</span>
+        <span>&middot; {{ d.order_type | human_order }}</span>
+        <span>&middot; {{ d.priced_in_status | human_fresh }}{% if d.priced_in_5d_pct is not none %} ({{ "%+.1f%%"|format(d.priced_in_5d_pct) }} 5D){% endif %}</span>
+        {% if d.synthesis_mode == 'llm_verified' %}<span class="badge convergent no-dot">AI-refined</span>{% endif %}
+        <button type="button" class="star-btn js-star-btn" data-ticker="{{ d.ticker }}" aria-label="Star {{ d.ticker }}" style="margin-left:auto;">&#9734;</button>
+      </div>
+      <h2 style="margin:0 0 6px; font-size:17.5px; font-weight:650; line-height:1.35;">
+        <a href="/dossiers/{{ d.id }}">{{ d.company_name }} &mdash; {{ d.headline }}</a>
+      </h2>
+      <div class="muted" style="font-size:13.5px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <span>
+          Driver: <strong style="color:var(--text);">{{ d.primary_mechanism | human_mech }}</strong>
+          {% if d.via_company_ticker %} (via <a href="/companies/{{ d.via_company_ticker }}" style="text-decoration:underline;">{{ d.via_company_ticker }}</a>){% endif %}
+          {% if d.match_confidence is not none %}
+          &middot; Match strength: <strong style="color:var(--text);">{{ d.match_confidence | match_strength }}</strong>
+          <span class="tip-icon" tabindex="0" data-tip="{{ d.match_confidence | match_strength_tip }}">?</span>
+          {% endif %}
+        </span>
+        <a href="/dossiers/{{ d.id }}" class="text-link" style="font-size:13px;">Full breakdown {{ icon('arrow-right', 13) }}</a>
+      </div>
+    </article>
+    {% endfor %}
+    </div>
+
+    {% if dossiers %}
+    <div style="display:flex; flex-direction:column; align-items:center; gap:8px; margin:18px 0 8px;">
+      <span id="showMoreDossiersBtnCount" class="muted" style="font-size:12px;"></span>
+      {% if dossiers | length > 12 %}
+      <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+        <button type="button" id="showMoreDossiersBtn" class="btn">Load 12 More</button>
+        <button type="button" id="showMoreDossiersBtnAll" class="btn ghost">Show All on Page</button>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if pager and pager.total_pages > 1 %}
+  {% set qs_base = ('&hub=' ~ selected_hub if selected_hub else '') ~ ('&direction=' ~ selected_direction if selected_direction else '') ~ ('&order_type=' ~ selected_order if selected_order else '') ~ ('&mechanism=' ~ selected_mechanism if selected_mechanism else '') %}
+  <div class="pager-bar">
+    <span class="muted" style="font-size:12.5px;">Page <strong>{{ pager.page }}</strong> of {{ pager.total_pages }} ({{ pager.total | fmt_num }} impacts)</span>
+    <div class="pager-links">
+      <a href="/dossiers?page={{ pager.page - 1 }}{{ qs_base }}" class="pager-btn {% if not pager.has_prev %}disabled{% endif %}">&larr; Prev</a>
+      {% for pn in pager.pages %}
+      <a href="/dossiers?page={{ pn }}{{ qs_base }}" class="pager-btn {% if pn == pager.page %}active{% endif %}">{{ pn }}</a>
+      {% endfor %}
+      <a href="/dossiers?page={{ pager.page + 1 }}{{ qs_base }}" class="pager-btn {% if not pager.has_next %}disabled{% endif %}">Next &rarr;</a>
+    </div>
+  </div>
+  {% endif %}
+{% endif %}
+
+{% endblock %}

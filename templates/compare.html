@@ -1,0 +1,883 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}
+  {% if view == 'thesis' %}Calls vs. Market — Causal Lab
+  {% elif view == 'companies' %}Compare Stocks — Causal Lab
+  {% elif view == 'sectors' %}Industries &amp; Regions — Causal Lab
+  {% elif view == 'sources' %}News Sources Leaderboard — Causal Lab
+  {% else %}What-If Shock Simulator — Causal Lab{% endif %}
+{% endblock %}
+{% block content %}
+
+{# ===================================================================== #}
+{# 1. OUR CALLS VS. REAL MARKET                                          #}
+{# ===================================================================== #}
+{% if view == 'thesis' %}
+<section class="today-head">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+    <div>
+      <h1>Calls vs. market</h1>
+      <p class="today-answer">
+        Compare active company calls against real stock moves since they were locked, alongside 5-year historical base rates.
+      </p>
+    </div>
+    <a href="/scorecard" class="btn sm">Open unified timeline &rarr;</a>
+  </div>
+</section>
+
+<div class="metric-strip" aria-label="Calls summary">
+  <div class="metric-cell">
+    <div class="metric-lbl">Active calls tracked</div>
+    <div class="metric-val">{{ thesis_data.summary.total | fmt_num }}</div>
+    <div class="metric-sub">{{ thesis_data.summary.tailwinds }} Boost &middot; {{ thesis_data.summary.headwinds }} Pressure</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Still early (not priced in)</div>
+    <div class="metric-val">{{ thesis_data.summary.fresh_count | fmt_num }}</div>
+    <div class="metric-sub">Stock hasn't jumped yet</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Multi-source calls</div>
+    <div class="metric-val">{{ thesis_data.summary.high_confluence_count | fmt_num }}</div>
+    <div class="metric-sub">Confirmed by multiple layers</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">1-week hit rate</div>
+    <div class="metric-val">
+      {% if thesis_data.summary.hit_rate_5d_pct is not none %}
+        {{ "%.1f%%"|format(thesis_data.summary.hit_rate_5d_pct) }}
+        <span class="muted" style="font-size:13px; font-weight:500;">(N={{ thesis_data.summary.graded_5d }})</span>
+      {% else %}
+        Pending
+      {% endif %}
+    </div>
+    <div class="metric-sub">{{ thesis_data.summary.graded_5d }} settled checks</div>
+  </div>
+</div>
+
+<div class="grid-equal-2" style="margin-bottom:20px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Likely boost vs. likely pressure split</span></div>
+    <div class="chart-box sm js-echart" data-chart='{{ thesis_data.charts.direction_donut | tojson }}'></div>
+    <p class="chart-caption">Share of active company breakdowns pointing to a likely boost versus likely pressure.</p>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Match strength vs. recent 1-week move (%)</span></div>
+    <div class="chart-box sm js-echart" data-chart='{{ thesis_data.charts.confluence_scatter | tojson }}'></div>
+    <p class="chart-caption">Higher dots have stronger multi-source alignment; dots near 0% horizontally have not moved yet.</p>
+  </div>
+</div>
+
+<div class="filter-bar compact">
+  <span class="muted" style="font-size:12px; font-weight:600;">Region:</span>
+  <a href="/compare?view=thesis" class="chip {% if not selected_hub %}active{% endif %}">All world</a>
+  {% for hkey, hmeta in hubs.items() %}
+  <a href="/compare?view=thesis&hub={{ hkey }}{% if selected_direction %}&direction={{ selected_direction }}{% endif %}" class="chip {% if selected_hub == hkey %}active{% endif %}">{{ hmeta.short }}</a>
+  {% endfor %}
+  <span class="muted" style="font-size:12px; font-weight:600; margin-left:6px;">Direction:</span>
+  <a href="/compare?view=thesis{% if selected_hub %}&hub={{ selected_hub }}{% endif %}&direction=TAILWIND" class="chip {% if selected_direction == 'TAILWIND' %}active{% endif %}">Likely boost</a>
+  <a href="/compare?view=thesis{% if selected_hub %}&hub={{ selected_hub }}{% endif %}&direction=HEADWIND" class="chip {% if selected_direction == 'HEADWIND' %}active{% endif %}">Likely pressure</a>
+</div>
+
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th data-sortable>Company</th>
+        <th data-sortable>Our call</th>
+        <th>Mechanism</th>
+        <th class="num" data-sortable>Start price</th>
+        <th class="num" data-sortable>Latest price</th>
+        <th class="num" data-sortable>1W / 1M</th>
+        <th>5-year base rate</th>
+        <th data-sortable>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if not thesis_data['items'] %}
+      <tr><td colspan="8" class="muted">No calls match this filter yet.</td></tr>
+      {% else %}
+        {% for row in thesis_data['items'] %}
+        <tr>
+          <td data-sort="{{ row.ticker }}">
+            <button type="button" class="star-btn js-star-btn" data-ticker="{{ row.ticker }}" aria-label="Star {{ row.ticker }}" style="font-size:14px; padding:0 3px 0 0;">&#9734;</button>
+            <a href="/companies/{{ row.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ row.ticker }}</a>
+            <div style="font-size:12.5px;">{{ row.company_name }}</div>
+            <div class="muted" style="font-size:11.5px;">{{ row.hub | human_hub }} &middot; {{ row.sector }}</div>
+          </td>
+          <td>
+            <span class="dir-pill {% if row.direction == 'TAILWIND' %}up{% elif row.direction == 'HEADWIND' %}down{% else %}mixed{% endif %}">
+              {{ '▲' if row.direction == 'TAILWIND' else ('▼' if row.direction == 'HEADWIND' else '◆') }} {{ row.direction | human_dir }}
+            </span>
+            <div class="muted" style="font-size:11.5px; margin-top:4px;">{{ row.order_type | human_order }}</div>
+            {% if row.dossier_id %}
+            <div style="margin-top:3px;"><a href="/dossiers/{{ row.dossier_id }}" style="font-size:12px; font-weight:600; color:var(--accent);">Read why &rarr;</a></div>
+            {% endif %}
+          </td>
+          <td>
+            <div style="font-weight:600; font-size:13px;">{{ row.primary_mechanism | human_mech }}</div>
+            <div class="muted" style="font-size:11.5px; margin-top:3px;">{{ row.priced_in_status | human_fresh }}</div>
+          </td>
+          <td class="num">{{ row.stock_price_t0 | fmt_num(2) if row.stock_price_t0 is not none else "Next close" }}</td>
+          <td class="num">
+            {{ row.latest_close | fmt_num(2) if row.latest_close is not none else "—" }}
+            {% if row.live_move_since_t0 is not none %}
+            <div style="margin-top:3px;">
+              <span class="dir-pill {% if row.live_move_since_t0 >= 0 %}up{% else %}down{% endif %}" style="font-size:10.5px; padding:1px 6px;">
+                {{ '▲' if row.live_move_since_t0 >= 0 else '▼' }} {{ "%+.2f%%"|format(row.live_move_since_t0) }}
+              </span>
+            </div>
+            {% endif %}
+          </td>
+          <td class="num">
+            {% if row.return_5d_pct is not none %}
+            <div class="{% if row.return_5d_pct >= 0 %}pos{% else %}neg{% endif %}">{{ "%+.1f%%"|format(row.return_5d_pct) }}</div>
+            {% else %}<div>—</div>{% endif %}
+            {% if row.return_20d_pct is not none %}
+            <div class="muted" style="font-size:11.5px;">{{ "%+.1f%%"|format(row.return_20d_pct) }}</div>
+            {% endif %}
+          </td>
+          <td style="font-size:12px;">
+            {% if row.analog_base_rate %}
+              <div><strong>{{ row.analog_base_rate.macro_series_key }}</strong> ({{ row.analog_base_rate.trigger_direction }})</div>
+              <div class="mono muted">N={{ row.analog_base_rate.n_events }} &middot; 1W {{ "%+.1f%%"|format(row.analog_base_rate.avg_alpha_5d) if row.analog_base_rate.avg_alpha_5d is not none else "—" }}</div>
+            {% else %}
+              <span class="muted">No past match</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="dir-pill {% if row.alignment_class == 'tailwind' %}up{% elif row.alignment_class == 'headwind' %}down{% else %}neutral{% endif %}">{{ row.alignment | human_align }}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+{# ===================================================================== #}
+{# 2. COMPARE STOCKS SIDE BY SIDE                                        #}
+{# ===================================================================== #}
+{% elif view == 'companies' %}
+<section class="today-head">
+  <h1>Compare stocks</h1>
+  <p class="today-answer">
+    Put 2 to 4 companies side by side to compare growth, geographic revenue mix, macro sensitivity, and active news impacts.
+  </p>
+</section>
+
+<div class="card">
+  <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+    <span style="font-size:13px; font-weight:700;">Pick 2&ndash;4 stocks</span>
+    <input type="search" id="compFilterInput" class="search-input" placeholder="Quick-filter dropdowns (e.g. India, NVDA, bank)..." style="max-width:290px; padding:6px 10px; font-size:12.5px;" aria-label="Filter stock dropdowns">
+  </div>
+  <form method="get" action="/compare" class="search-form" style="margin-bottom:0; align-items:center;">
+    <input type="hidden" name="view" value="companies">
+    {% for slot in range(4) %}
+    {% set cur = company_data.selected_tickers[slot] if slot < (company_data.selected_tickers|length) else '' %}
+    <select name="t" class="select-input js-comp-select" style="font-size:13px;" aria-label="Stock {{ slot + 1 }}">
+      <option value="">-- Stock {{ slot + 1 }} --</option>
+      {% for c in company_data.all_companies %}
+      <option value="{{ c.ticker }}" data-search="{{ (c.ticker ~ ' ' ~ c.name ~ ' ' ~ c.sector ~ ' ' ~ c.hub) | lower }}" {% if cur == c.ticker %}selected{% endif %}>{{ c.ticker }} &middot; {{ c.name[:22] }}</option>
+      {% endfor %}
+    </select>
+    {% endfor %}
+    <select name="days" class="select-input" style="font-size:13px;" aria-label="Timeframe">
+      <option value="60" {% if company_data.window_days == 60 %}selected{% endif %}>3 Months</option>
+      <option value="120" {% if company_data.window_days == 120 %}selected{% endif %}>6 Months</option>
+      <option value="252" {% if company_data.window_days == 252 %}selected{% endif %}>1 Year</option>
+      <option value="756" {% if company_data.window_days == 756 %}selected{% endif %}>3 Years</option>
+      <option value="1260" {% if company_data.window_days == 1260 %}selected{% endif %}>5 Years</option>
+    </select>
+    <button type="submit" class="btn primary">Compare</button>
+  </form>
+  <div class="tag-row" style="margin-top:12px;">
+    <span class="muted" style="font-size:12px; font-weight:600;">Quick sets:</span>
+    <a href="/compare?view=companies&t=NVDA&t=TSM&t=ASML.AS&t=005930.KS&days=252" class="chip">Chip leaders</a>
+    <a href="/compare?view=companies&t=TCS.NS&t=INFY.NS&t=MSFT&t=SAP.DE&days=252" class="chip">IT &amp; software</a>
+    <a href="/compare?view=companies&t=XOM&t=SHEL.L&t=RELIANCE.NS&t=ONGC.NS&days=252" class="chip">Oil &amp; energy</a>
+    <a href="/compare?view=companies&t=FCX&t=RIO.L&t=TATASTEEL.NS&t=HINDALCO.NS&days=252" class="chip">Metals &amp; mining</a>
+  </div>
+</div>
+
+<script>
+(function(){
+  var inp = document.getElementById('compFilterInput');
+  if (!inp) return;
+  inp.addEventListener('input', function(){
+    var q = inp.value.trim().toLowerCase();
+    document.querySelectorAll('.js-comp-select').forEach(function(sel){
+      Array.prototype.forEach.call(sel.options, function(opt){
+        if (!opt.value || opt.selected) { opt.hidden = false; return; }
+        var hay = opt.getAttribute('data-search') || opt.textContent.toLowerCase();
+        opt.hidden = q ? hay.indexOf(q) === -1 : false;
+      });
+    });
+  });
+})();
+</script>
+
+<div class="grid-2" style="margin-bottom:20px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Growth comparison (start = 100)</span></div>
+    <div class="chart-box js-echart" data-chart='{{ company_data.chart | tojson }}'></div>
+    <p class="chart-caption">Each selected stock starts at 100 on the first day. Drag the bottom bar or scroll to zoom.</p>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Returns: 1 week vs. 1 month vs. 1 year</span></div>
+    <div class="chart-box js-echart" data-chart='{{ company_data.returns_chart | tojson }}'></div>
+    <p class="chart-caption">Side-by-side percentage return across short, medium, and 1-year windows.</p>
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table class="data-table matrix-table">
+    <thead>
+      <tr>
+        <th class="sticky-col">What to check</th>
+        {% for comp in company_data.compared %}
+        <th>
+          <button type="button" class="star-btn js-star-btn" data-ticker="{{ comp.ticker }}" aria-label="Star {{ comp.ticker }}" style="font-size:14px; padding:0 3px 0 0;">&#9734;</button>
+          <a href="/companies/{{ comp.ticker }}" style="text-decoration:underline;">{{ comp.ticker }}</a>
+          <div style="font-weight:400;">{{ comp.name }}</div>
+        </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="sticky-col" style="font-weight:600;">Region &amp; industry</td>
+        {% for comp in company_data.compared %}
+        <td style="font-size:13px;">{{ comp.hub | human_hub }} ({{ comp.country_iso3 }})<br><span class="muted">{{ comp.sector }}</span></td>
+        {% endfor %}
+      </tr>
+      <tr>
+        <td class="sticky-col" style="font-weight:600;">Price &amp; recent returns</td>
+        {% for comp in company_data.compared %}
+        <td class="mono" style="font-size:12.5px;">
+          {% set cp = comp.price or {} %}
+          <strong>{{ cp.get('close') | fmt_num(2) if cp.get('close') is not none else "—" }}</strong> {{ comp.currency }}
+          <div class="{% if cp.get('return_5d_pct') is not none and cp.get('return_5d_pct') >= 0 %}pos{% elif cp.get('return_5d_pct') is not none %}neg{% endif %}">1W: {{ "%+.2f%%"|format(cp.get('return_5d_pct')) if cp.get('return_5d_pct') is not none else "—" }}</div>
+          <div class="{% if cp.get('return_20d_pct') is not none and cp.get('return_20d_pct') >= 0 %}pos{% elif cp.get('return_20d_pct') is not none %}neg{% endif %}">1M: {{ "%+.2f%%"|format(cp.get('return_20d_pct')) if cp.get('return_20d_pct') is not none else "—" }}</div>
+          <div class="{% if cp.get('return_1y_pct') is not none and cp.get('return_1y_pct') >= 0 %}pos{% elif cp.get('return_1y_pct') is not none %}neg{% endif %}">1Y: {{ "%+.2f%%"|format(cp.get('return_1y_pct')) if cp.get('return_1y_pct') is not none else "—" }}</div>
+        </td>
+        {% endfor %}
+      </tr>
+      <tr>
+        <td class="sticky-col" style="font-weight:600;">Long-term trend &amp; swing</td>
+        {% for comp in company_data.compared %}
+        {% set cp = comp.price or {} %}
+        <td class="mono" style="font-size:12.5px;">
+          vs 1Y avg: <span class="{% if cp.get('vs_sma200_pct') is not none and cp.get('vs_sma200_pct') >= 0 %}pos{% elif cp.get('vs_sma200_pct') is not none %}neg{% endif %}">{{ "%+.1f%%"|format(cp.get('vs_sma200_pct')) if cp.get('vs_sma200_pct') is not none else "—" }}</span><br>
+          Typical daily swing: &plusmn;{{ "%.1f%%"|format(cp.get('atr_14_pct')) if cp.get('atr_14_pct') is not none else "—" }}
+        </td>
+        {% endfor %}
+      </tr>
+      <tr>
+        <td class="sticky-col" style="font-weight:600;">Where sales come from</td>
+        {% for comp in company_data.compared %}
+        <td>
+          <div class="tag-row" style="margin-top:0;">
+            {% for region, pct in comp.revenue_geo.items() %}
+            <span class="sens-bar">{{ region }} {{ pct }}%</span>
+            {% endfor %}
+          </div>
+        </td>
+        {% endfor %}
+      </tr>
+      <tr>
+        <td class="sticky-col" style="font-weight:600;">Top macro sensitivities</td>
+        {% for comp in company_data.compared %}
+        <td class="mono" style="font-size:12px;">
+          {% if comp.empirical_betas %}
+            {% for b in comp.empirical_betas[:4] %}
+            <div>{{ b.macro_series_key }}: <strong class="{% if b.beta >= 0 %}pos{% else %}neg{% endif %}">{{ "%+.2f"|format(b.beta) }}</strong></div>
+            {% endfor %}
+          {% else %}
+            <span class="muted">Calculating</span>
+          {% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      <tr>
+        <td class="sticky-col" style="font-weight:600;">Active news impacts</td>
+        {% for comp in company_data.compared %}
+        <td style="font-size:12.5px;">
+          {% for d in comp.active_dossiers %}
+          <div style="margin-bottom:6px;">
+            <span class="dir-pill {% if d.direction == 'TAILWIND' %}up{% elif d.direction == 'HEADWIND' %}down{% else %}mixed{% endif %}" style="font-size:11px; padding:1px 6px;">
+              {{ '▲' if d.direction == 'TAILWIND' else ('▼' if d.direction == 'HEADWIND' else '◆') }} {{ d.direction | human_dir }}
+            </span>
+            <a href="/dossiers/{{ d.id }}" style="text-decoration:underline; margin-left:4px;">{{ d.primary_mechanism | human_mech }}</a>
+          </div>
+          {% else %}
+          <span class="muted">No active alert</span>
+          {% endfor %}
+        </td>
+        {% endfor %}
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+{# ===================================================================== #}
+{# 3. INDUSTRIES & COUNTRIES                                             #}
+{# ===================================================================== #}
+{% elif view == 'sectors' %}
+{% set quad_spec = dict(sector_data.sector_quadrant_chart, quadrants=true) %}
+{% set top_sec = sector_data.sectors[0] if sector_data.sectors else none %}
+<section class="today-head">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+    <div>
+      <h1>Industries &amp; regions</h1>
+      <p class="today-answer">
+        {% if top_sec %}
+          <strong>{{ top_sec.key }}</strong> leads all 15 industries right now (score {{ "%.0f"|format(top_sec.live_score) }}/100{% if top_sec.avg_return_20d_pct is not none %}, {{ "%+.1f%%"|format(top_sec.avg_return_20d_pct) }} over 1 month{% endif %}). Click any chart bar to filter the tables below.
+        {% else %}
+          Compare all 15 industries, 5 major trading regions, and countries by momentum and trend.
+        {% endif %}
+      </p>
+    </div>
+    <a href="/playground?tab=heatmap" class="btn sm">Open heat grid &rarr;</a>
+  </div>
+</section>
+
+<div class="card">
+  <div class="card-title">
+    <span>All 15 industries &mdash; 1-month average move (%)</span>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <span id="slicePillWrap" style="display:none;" class="slice-pill"><span id="slicePillText"></span><button type="button" id="sliceClearBtn" aria-label="Clear filter">&times;</button></span>
+      <span class="muted" style="font-weight:400; font-size:12px;">Click any bar to filter tables</span>
+    </div>
+  </div>
+  <div id="secBarChart" class="chart-box js-echart" data-chart='{{ sector_data.sector_chart | tojson }}'></div>
+  <p class="chart-caption">Click any industry bar to filter the table below. Click &times; on the active pill to reset.</p>
+</div>
+
+<div class="grid-equal-2" style="margin-bottom:20px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title">
+      <span>Momentum map (1W vs. 1M)</span>
+      <button type="button" id="secReplayToggle" class="chip">&#9654; Replay History</button>
+    </div>
+    <div id="secReplayBar" class="replay-bar" style="display:none;">
+      <button type="button" id="secRpPlay" class="btn sm primary">&#9654; Play</button>
+      <input type="range" id="secRpSlider" min="0" max="0" value="0" aria-label="Sector replay week">
+      <span id="secRpDate" class="replay-date">&mdash;</span>
+    </div>
+    <div id="secQuadChart" class="chart-box js-echart" data-chart='{{ quad_spec | tojson }}'></div>
+    <p class="chart-caption">Top-right (Leading) industries are rising over both 1 week and 1 month; bottom-left (Lagging) are falling in both.</p>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Countries &mdash; 1-month move (%)</span></div>
+    <div id="countryBarChart" class="chart-box js-echart" data-chart='{{ sector_data.country_chart | tojson }}'></div>
+    <p class="chart-caption">Click any country bar to filter the By country table below.</p>
+  </div>
+</div>
+
+<div class="section-head">
+  <h2>All 15 industries</h2>
+  <a href="/playground?tab=heatmap" class="btn sm">Open Heat Grid {{ icon('arrow-right', 13) }}</a>
+</div>
+<div class="table-wrap">
+  <table class="data-table" id="secScoreTable">
+    <thead>
+      <tr>
+        <th data-sortable>Industry</th>
+        <th class="num" data-sortable>Health score</th>
+        <th class="num" data-sortable>Stocks</th>
+        <th class="num" data-sortable>1 week</th>
+        <th class="num" data-sortable>1 month</th>
+        <th class="num" data-sortable>1 year</th>
+        <th class="num" data-sortable>Above 1Y avg</th>
+        <th class="num">Boost / Pressure</th>
+        <th>Best / Worst (1W)</th>
+        <th>Compare</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in sector_data.sectors %}
+      <tr data-slice-sector="{{ s.key }}">
+        <td><a href="/companies?sector={{ s.key | urlencode }}" style="font-weight:600; text-decoration:underline;">{{ s.key }}</a></td>
+        <td class="num" data-sort="{{ s.live_score }}">
+          <span class="score-inline">
+            <span class="score-track"><span class="score-fill {% if s.live_score >= 62 %}good{% elif s.live_score <= 42 %}bad{% endif %}" style="width:{{ s.live_score | round(0) }}%;"></span></span>
+            <strong>{{ "%.0f"|format(s.live_score) }}</strong>
+          </span>
+        </td>
+        <td class="num">{{ s.company_count }}</td>
+        <td class="num {% if s.avg_return_5d_pct is not none and s.avg_return_5d_pct >= 0 %}pos{% elif s.avg_return_5d_pct is not none %}neg{% endif %}">{{ "%+.2f%%"|format(s.avg_return_5d_pct) if s.avg_return_5d_pct is not none else "—" }}</td>
+        <td class="num {% if s.avg_return_20d_pct is not none and s.avg_return_20d_pct >= 0 %}pos{% elif s.avg_return_20d_pct is not none %}neg{% endif %}">{{ "%+.2f%%"|format(s.avg_return_20d_pct) if s.avg_return_20d_pct is not none else "—" }}</td>
+        <td class="num {% if s.avg_return_1y_pct is not none and s.avg_return_1y_pct >= 0 %}pos{% elif s.avg_return_1y_pct is not none %}neg{% endif %}">{{ "%+.1f%%"|format(s.avg_return_1y_pct) if s.avg_return_1y_pct is not none else "—" }}</td>
+        <td class="num">{{ "%.0f%%"|format(s.pct_above_sma200) if s.pct_above_sma200 is not none else "—" }}</td>
+        <td class="num"><span class="pos">{{ s.tailwind_dossiers }}</span> / <span class="neg">{{ s.headwind_dossiers }}</span></td>
+        <td class="mono" style="font-size:11.5px;">
+          <div class="pos">&uarr; {{ s.top_leader }}</div>
+          <div class="neg">&darr; {{ s.top_laggard }}</div>
+        </td>
+        <td>
+          {% if top4_urls and s.key in top4_urls %}
+          <a href="{{ top4_urls[s.key] }}" class="btn sm">Compare Top 4</a>
+          {% else %}
+          <span class="muted">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+(function () {
+  var pillWrap = document.getElementById('slicePillWrap');
+  var pillText = document.getElementById('slicePillText');
+  var clearBtn = document.getElementById('sliceClearBtn');
+  var secChart = document.getElementById('secBarChart');
+  var ctryChart = document.getElementById('countryBarChart');
+  var secRows = document.querySelectorAll('#secScoreTable tbody tr[data-slice-sector]');
+  var ctryRows = document.querySelectorAll('#countryScoreTable tbody tr[data-slice-country]');
+
+  function clearSlice() {
+    if (pillWrap) pillWrap.style.display = 'none';
+    secRows.forEach(function (r) { r.style.display = ''; });
+    ctryRows.forEach(function (r) { r.style.display = ''; });
+  }
+  function applySlice(kind, val) {
+    if (!val) { clearSlice(); return; }
+    if (pillText) pillText.textContent = 'Filtered: ' + val;
+    if (pillWrap) pillWrap.style.display = 'inline-flex';
+    if (kind === 'sector') {
+      secRows.forEach(function (r) {
+        var k = r.getAttribute('data-slice-sector') || '';
+        r.style.display = k.toLowerCase().indexOf(val.toLowerCase()) !== -1 ? '' : 'none';
+      });
+    } else if (kind === 'country') {
+      ctryRows.forEach(function (r) {
+        var k = r.getAttribute('data-slice-country') || '';
+        r.style.display = k.toUpperCase() === val.toUpperCase() ? '' : 'none';
+      });
+    }
+  }
+  if (clearBtn) clearBtn.addEventListener('click', clearSlice);
+  if (secChart) {
+    secChart.addEventListener('causal:chartclick', function (e) {
+      var nm = e.detail && e.detail.name;
+      if (nm) applySlice('sector', nm);
+    });
+  }
+  if (ctryChart) {
+    ctryChart.addEventListener('causal:chartclick', function (e) {
+      var nm = e.detail && e.detail.name;
+      if (nm) applySlice('country', nm);
+    });
+  }
+
+  var rpToggle = document.getElementById('secReplayToggle');
+  var rpBar = document.getElementById('secReplayBar');
+  var rpPlay = document.getElementById('secRpPlay');
+  var rpSlider = document.getElementById('secRpSlider');
+  var rpDate = document.getElementById('secRpDate');
+  var quadEl = document.getElementById('secQuadChart');
+  var frames = null;
+  var rIdx = 0;
+  var rTimer = null;
+
+  function showFrame(i) {
+    if (!frames || !frames.length || !quadEl) return;
+    rIdx = Math.max(0, Math.min(frames.length - 1, i));
+    rpSlider.value = rIdx;
+    rpDate.textContent = frames[rIdx].date;
+    if (window.causalRenderChart) {
+      window.causalRenderChart(quadEl, { type: 'scatter', quadrants: true, x_label: '5D Avg Return (%)', y_label: '20D Avg Return (%)', points: frames[rIdx].points });
+    }
+  }
+  function stopRp() { if (rTimer) { clearInterval(rTimer); rTimer = null; } rpPlay.innerHTML = '&#9654; Play'; }
+  function startRp() {
+    if (!frames || !frames.length) return;
+    if (rIdx >= frames.length - 1) rIdx = 0;
+    rpPlay.innerHTML = '&#10074;&#10074; Pause';
+    rTimer = setInterval(function () {
+      if (rIdx >= frames.length - 1) { stopRp(); return; }
+      showFrame(rIdx + 1);
+    }, 420);
+  }
+  if (rpToggle) {
+    rpToggle.addEventListener('click', async function () {
+      var open = rpBar.style.display === 'none';
+      rpBar.style.display = open ? 'flex' : 'none';
+      rpToggle.classList.toggle('active', open);
+      if (!open) { stopRp(); return; }
+      if (!frames) {
+        rpDate.textContent = 'Loading…';
+        var resp = await fetch('/api/v1/playground/sector-replay?years=1', { credentials: 'same-origin' });
+        if (resp.ok) {
+          var d = await resp.json();
+          frames = d.frames || [];
+          rpSlider.max = Math.max(0, frames.length - 1);
+          showFrame(frames.length - 1);
+        }
+      }
+    });
+  }
+  if (rpPlay) rpPlay.addEventListener('click', function () { rTimer ? stopRp() : startRp(); });
+  if (rpSlider) rpSlider.addEventListener('input', function () { stopRp(); showFrame(Number(rpSlider.value)); });
+})();
+</script>
+
+<div class="grid-equal-2" style="margin-top:20px;">
+  <div>
+    <div class="section-head"><h2>5 major world regions</h2></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th data-sortable>Region</th><th class="num" data-sortable>Score</th><th class="num" data-sortable>Stocks</th><th class="num" data-sortable>1 week</th><th class="num" data-sortable>1 month</th><th class="num" data-sortable>Stories</th></tr>
+        </thead>
+        <tbody>
+          {% for h in sector_data.hubs %}
+          <tr>
+            <td><a href="/?hub={{ h.key }}" style="font-weight:700; text-decoration:underline;">{{ hubs[h.key].label if h.key in hubs else h.key }}</a></td>
+            <td class="num" data-sort="{{ h.live_score }}">
+              <span class="score-inline">
+                <span class="score-track"><span class="score-fill {% if h.live_score >= 62 %}good{% elif h.live_score <= 42 %}bad{% endif %}" style="width:{{ h.live_score | round(0) }}%;"></span></span>
+                <strong>{{ "%.0f"|format(h.live_score) }}</strong>
+              </span>
+            </td>
+            <td class="num">{{ h.company_count }}</td>
+            <td class="num {% if h.avg_return_5d_pct is not none and h.avg_return_5d_pct >= 0 %}pos{% elif h.avg_return_5d_pct is not none %}neg{% endif %}">{{ "%+.2f%%"|format(h.avg_return_5d_pct) if h.avg_return_5d_pct is not none else "—" }}</td>
+            <td class="num {% if h.avg_return_20d_pct is not none and h.avg_return_20d_pct >= 0 %}pos{% elif h.avg_return_20d_pct is not none %}neg{% endif %}">{{ "%+.2f%%"|format(h.avg_return_20d_pct) if h.avg_return_20d_pct is not none else "—" }}</td>
+            <td class="num">{{ h.event_count | fmt_num }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div>
+    <div class="section-head"><h2>By country</h2></div>
+    <div class="table-wrap">
+      <table class="data-table" id="countryScoreTable">
+        <thead>
+          <tr><th data-sortable>Country</th><th class="num" data-sortable>Score</th><th class="num" data-sortable>Stocks</th><th class="num" data-sortable>1 week</th><th class="num" data-sortable>1 month</th><th>Top stock</th></tr>
+        </thead>
+        <tbody>
+          {% for cn in sector_data.countries %}
+          <tr data-slice-country="{{ cn.key }}">
+            <td class="mono" style="font-weight:700;">{{ cn.key }}</td>
+            <td class="num"><strong>{{ "%.0f"|format(cn.live_score) }}</strong></td>
+            <td class="num">{{ cn.company_count }}</td>
+            <td class="num {% if cn.avg_return_5d_pct is not none and cn.avg_return_5d_pct >= 0 %}pos{% elif cn.avg_return_5d_pct is not none %}neg{% endif %}">{{ "%+.2f%%"|format(cn.avg_return_5d_pct) if cn.avg_return_5d_pct is not none else "—" }}</td>
+            <td class="num {% if cn.avg_return_20d_pct is not none and cn.avg_return_20d_pct >= 0 %}pos{% elif cn.avg_return_20d_pct is not none %}neg{% endif %}">{{ "%+.2f%%"|format(cn.avg_return_20d_pct) if cn.avg_return_20d_pct is not none else "—" }}</td>
+            <td class="mono" style="font-size:11.5px;">{{ cn.top_leader }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{# ===================================================================== #}
+{# 4. BEST NEWS SOURCES                                                  #}
+{# ===================================================================== #}
+{% elif view == 'sources' %}
+<section class="today-head">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+    <div>
+      <h1>News sources leaderboard</h1>
+      <p class="today-answer">
+        Compare reliability scores and coverage volume across every tracked news feed and official wire.
+      </p>
+    </div>
+    <a href="/sources" class="btn sm">Open source audit &rarr;</a>
+  </div>
+</section>
+
+<div class="grid-equal-2" style="margin-bottom:20px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Top 10 news sources by reliability (0&ndash;100)</span></div>
+    <div class="chart-box js-echart" data-chart='{{ source_data.trust_stacked_chart | tojson }}'></div>
+    <p class="chart-caption">Stacked score across accuracy, early pre-open detection, speed, signal quality, and uptime.</p>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Story volume by source group</span></div>
+    <div class="chart-box js-echart" data-chart='{{ source_data.origin_bar_chart | tojson }}'></div>
+    <p class="chart-caption">Total verified stories collected from each upstream source family.</p>
+  </div>
+</div>
+
+<div class="grid-equal-2">
+  <div>
+    <div class="section-head"><h2>Top news sources overall</h2></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th data-sortable>Source</th><th class="num" data-sortable>Reliability</th><th>Companies covered most</th></tr>
+        </thead>
+        <tbody>
+          {% for s in source_data.top_sources[:20] %}
+          {% set ts = s.trust_score or 50 %}
+          <tr>
+            <td>
+              <strong>{{ s.name }}</strong>
+              <div class="muted" style="font-size:11.5px;">{{ 'All sectors' if (s.sector or '')|upper == 'ALL' else s.sector }}</div>
+            </td>
+            <td class="num" data-sort="{{ ts }}">
+              <span class="score-inline">
+                <span class="score-track"><span class="score-fill {% if ts >= 65 %}good{% elif ts <= 45 %}bad{% endif %}" style="width:{{ ts | round(0) }}%;"></span></span>
+                <strong>{{ "%.0f"|format(ts) }}</strong>
+              </span>
+            </td>
+            <td class="mono" style="font-size:11.5px;">
+              {% if s.top_companies %}{{ s.top_companies | join(', ') }}{% else %}<span class="muted">Broad markets</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div>
+    <div class="section-head"><h2>Best news source for each company</h2></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th data-sortable>Company</th><th data-sortable>Best news source</th><th class="num" data-sortable>Score</th><th class="num" data-sortable>Stories</th></tr>
+        </thead>
+        <tbody>
+          {% if not source_data.company_source_leaders %}
+          <tr><td colspan="4" class="muted">No source matches yet.</td></tr>
+          {% else %}
+            {% for row in source_data.company_source_leaders[:20] %}
+            <tr>
+              <td data-sort="{{ row.ticker }}">
+                <a href="/companies/{{ row.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ row.ticker }}</a>
+                <div class="muted" style="font-size:11.5px;">{{ row.hub | human_hub }}</div>
+              </td>
+              <td><strong>{{ row.top_source }}</strong></td>
+              <td class="num" data-sort="{{ row.source_trust_score }}">{{ "%.0f"|format(row.source_trust_score) }}/100</td>
+              <td class="num">{{ row.match_count | fmt_num }}</td>
+            </tr>
+            {% endfor %}
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{# ===================================================================== #}
+{# 5. INTERACTIVE WHAT-IF MACRO SHOCK SIMULATOR                          #}
+{# ===================================================================== #}
+{% else %}
+<section class="today-head">
+  <h1>Test a Market Shock Scenario</h1>
+  <p class="today-answer">
+    Slide any factor to see which of our {{ sim_data.company_count }} tracked companies historically rise or fall the most (252-day empirical betas; US 10Y at <strong>{{ "%.2f%%"|format(sim_data.inputs.us10y_level) }}</strong>).
+    <span class="muted">Historical sensitivity estimate &mdash; not financial advice.</span>
+  </p>
+</section>
+
+<div class="card">
+  <div class="sim-grid" id="simSliders">
+    <div class="sim-control">
+      <div class="sim-control-head"><span>Brent Oil</span><span class="mono" id="lbl_brent_pct">{{ "%+.0f%%"|format(sim_data.inputs.brent_pct) }}</span></div>
+      <input type="range" id="sl_brent_pct" min="-30" max="30" step="1" value="{{ sim_data.inputs.brent_pct | int }}" aria-label="Brent Oil shock percent">
+    </div>
+    <div class="sim-control">
+      <div class="sim-control-head"><span>US 10Y Yield</span><span class="mono" id="lbl_us10y_bps">{{ "%+.0f bps"|format(sim_data.inputs.us10y_bps) }}</span></div>
+      <input type="range" id="sl_us10y_bps" min="-100" max="100" step="5" value="{{ sim_data.inputs.us10y_bps | int }}" aria-label="US 10Y Yield shock basis points">
+    </div>
+    <div class="sim-control">
+      <div class="sim-control-head"><span>USD / INR</span><span class="mono" id="lbl_usd_inr_pct">{{ "%+.1f%%"|format(sim_data.inputs.usd_inr_pct) }}</span></div>
+      <input type="range" id="sl_usd_inr_pct" min="-10" max="10" step="0.5" value="{{ sim_data.inputs.usd_inr_pct }}" aria-label="USD INR shock percent">
+    </div>
+    <div class="sim-control">
+      <div class="sim-control-head"><span>USD / JPY</span><span class="mono" id="lbl_usd_jpy_pct">{{ "%+.1f%%"|format(sim_data.inputs.usd_jpy_pct) }}</span></div>
+      <input type="range" id="sl_usd_jpy_pct" min="-10" max="10" step="0.5" value="{{ sim_data.inputs.usd_jpy_pct }}" aria-label="USD JPY shock percent">
+    </div>
+    <div class="sim-control">
+      <div class="sim-control-head"><span>Copper</span><span class="mono" id="lbl_copper_pct">{{ "%+.0f%%"|format(sim_data.inputs.copper_pct) }}</span></div>
+      <input type="range" id="sl_copper_pct" min="-25" max="25" step="1" value="{{ sim_data.inputs.copper_pct | int }}" aria-label="Copper shock percent">
+    </div>
+  </div>
+
+  <div class="tag-row" style="margin-top:12px;">
+    <span class="muted" style="font-size:12px; font-weight:600;">Presets:</span>
+    <button type="button" class="chip js-sim-preset" data-brent="15" data-us10y="0" data-inr="0" data-jpy="0" data-copper="0">Oil spike (+15%)</button>
+    <button type="button" class="chip js-sim-preset" data-brent="-15" data-us10y="0" data-inr="0" data-jpy="0" data-copper="0">Oil drop (-15%)</button>
+    <button type="button" class="chip js-sim-preset" data-brent="0" data-us10y="50" data-inr="0" data-jpy="0" data-copper="0">Rates jump (+50 bps)</button>
+    <button type="button" class="chip js-sim-preset" data-brent="0" data-us10y="0" data-inr="5" data-jpy="0" data-copper="0">Rupee weakens (+5%)</button>
+    <button type="button" class="chip js-sim-preset" data-brent="0" data-us10y="0" data-inr="0" data-jpy="5" data-copper="0">Yen weakens (+5%)</button>
+    <button type="button" class="chip js-sim-preset" data-brent="0" data-us10y="0" data-inr="0" data-jpy="0" data-copper="15">Copper surge (+15%)</button>
+    <button type="button" class="btn sm ghost" id="simResetBtn" style="margin-left:auto;">Reset</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Top 5 likely beneficiaries vs. top 5 most pressured</span>
+    <span class="mono muted" style="font-size:11.5px;" id="simDominantNote" aria-live="polite">Estimated move based on 252D empirical betas</span>
+  </div>
+  <div id="simChart" class="chart-box lg js-echart" data-chart='{{ sim_data.chart | tojson }}'></div>
+  <p class="chart-caption">Green bars show historically favored stocks under your shock mix; red bars show the most pressured.</p>
+</div>
+
+<div class="grid-equal-2">
+  <div>
+    <div class="section-head"><h2>Top 5 beneficiaries</h2></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Company</th><th>Region</th><th class="num">Est. move</th><th class="num">5Y analog</th></tr></thead>
+        <tbody id="simBenBody">
+          {% for r in sim_data.beneficiaries %}
+          <tr>
+            <td><a href="/companies/{{ r.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ r.ticker }}</a><div class="muted" style="font-size:11.5px;">{{ r.name }}</div></td>
+            <td style="font-size:12px;">{{ r.hub | human_hub }}</td>
+            <td class="num"><span class="dir-pill up">▲ {{ "%+.2f%%"|format(r.est_move_pct) }}</span></td>
+            <td class="num muted" style="font-size:11.5px;">{% if r.analog_5y %}N={{ r.analog_5y.n_events }} ({{ "%+.1f%%"|format(r.analog_5y.avg_alpha_5d) if r.analog_5y.avg_alpha_5d is not none else "—" }}){% else %}—{% endif %}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="muted">Move a slider above to run a scenario.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div>
+    <div class="section-head"><h2>Top 5 most pressured</h2></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Company</th><th>Region</th><th class="num">Est. move</th><th class="num">5Y analog</th></tr></thead>
+        <tbody id="simPresBody">
+          {% for r in sim_data.pressured %}
+          <tr>
+            <td><a href="/companies/{{ r.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ r.ticker }}</a><div class="muted" style="font-size:11.5px;">{{ r.name }}</div></td>
+            <td style="font-size:12px;">{{ r.hub | human_hub }}</td>
+            <td class="num"><span class="dir-pill down">▼ {{ "%+.2f%%"|format(r.est_move_pct) }}</span></td>
+            <td class="num muted" style="font-size:11.5px;">{% if r.analog_5y %}N={{ r.analog_5y.n_events }} ({{ "%+.1f%%"|format(r.analog_5y.avg_alpha_5d) if r.analog_5y.avg_alpha_5d is not none else "—" }}){% else %}—{% endif %}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="muted">Move a slider above to run a scenario.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var slBrent = document.getElementById('sl_brent_pct');
+  var sl10y = document.getElementById('sl_us10y_bps');
+  var slInr = document.getElementById('sl_usd_inr_pct');
+  var slJpy = document.getElementById('sl_usd_jpy_pct');
+  var slCu = document.getElementById('sl_copper_pct');
+  var chartEl = document.getElementById('simChart');
+  var benBody = document.getElementById('simBenBody');
+  var presBody = document.getElementById('simPresBody');
+  var noteEl = document.getElementById('simDominantNote');
+  if (!slBrent || !chartEl) return;
+
+  function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function fmtSign(v, dec, suf) { var n = Number(v); return (n >= 0 ? '+' : '') + n.toFixed(dec) + suf; }
+  var HUB_LABELS = { US: 'US', INDIA: 'India', EUROPE: 'Europe/UK', JAPAN_TW_KR: 'JP/TW/KR', CHINA_HK: 'China/HK', GLOBAL: 'Global' };
+  var FACTOR_LABELS = { BRENT: 'Brent Oil', US10Y: 'US 10Y Yield', USD_INR: 'USD/INR', USD_JPY: 'USD/JPY', COPPER: 'Copper' };
+
+  function updateLabels() {
+    document.getElementById('lbl_brent_pct').textContent = fmtSign(slBrent.value, 0, '%');
+    document.getElementById('lbl_us10y_bps').textContent = fmtSign(sl10y.value, 0, ' bps');
+    document.getElementById('lbl_usd_inr_pct').textContent = fmtSign(slInr.value, 1, '%');
+    document.getElementById('lbl_usd_jpy_pct').textContent = fmtSign(slJpy.value, 1, '%');
+    document.getElementById('lbl_copper_pct').textContent = fmtSign(slCu.value, 0, '%');
+  }
+
+  function renderRows(tbody, rows, dir) {
+    if (!rows || !rows.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="muted">Move a slider above to see sensitivities.</td></tr>';
+      return;
+    }
+    var arrow = dir === 'up' ? '▲ ' : '▼ ';
+    tbody.innerHTML = rows.map(function (r) {
+      var an = r.analog_5y
+        ? ('N=' + r.analog_5y.n_events + ' (' + (r.analog_5y.avg_alpha_5d !== null ? fmtSign(r.analog_5y.avg_alpha_5d, 1, '%') : '—') + ')')
+        : '—';
+      var hubLbl = HUB_LABELS[r.hub] || String(r.hub || '').replace(/_/g, ' ');
+      return '<tr>' +
+        '<td><a href="/companies/' + encodeURIComponent(r.ticker) + '" class="mono" style="font-weight:700; text-decoration:underline;">' + esc(r.ticker) + '</a>' +
+        '<div class="muted" style="font-size:11.5px;">' + esc(r.name) + '</div></td>' +
+        '<td style="font-size:12px;">' + esc(hubLbl) + '</td>' +
+        '<td class="num"><span class="dir-pill ' + dir + '">' + arrow + fmtSign(r.est_move_pct, 2, '%') + '</span></td>' +
+        '<td class="num muted" style="font-size:11.5px;">' + esc(an) + '</td></tr>';
+    }).join('');
+  }
+
+  var timer = null;
+  function runSim() {
+    updateLabels();
+    clearTimeout(timer);
+    timer = setTimeout(async function () {
+      var qs = 'brent_pct=' + encodeURIComponent(slBrent.value) +
+               '&us10y_bps=' + encodeURIComponent(sl10y.value) +
+               '&usd_inr_pct=' + encodeURIComponent(slInr.value) +
+               '&usd_jpy_pct=' + encodeURIComponent(slJpy.value) +
+               '&copper_pct=' + encodeURIComponent(slCu.value);
+      try {
+        var resp = await fetch('/api/v1/compare/simulate?' + qs, { credentials: 'same-origin' });
+        if (!resp.ok) return;
+        var data = await resp.json();
+        if (window.causalRenderChart && data.chart) {
+          window.causalRenderChart(chartEl, data.chart);
+        }
+        renderRows(benBody, data.beneficiaries, 'up');
+        renderRows(presBody, data.pressured, 'down');
+        if (noteEl) {
+          var facLbl = FACTOR_LABELS[data.dominant_factor] || data.dominant_factor;
+          var dirLbl = data.dominant_direction === 'UP' ? 'up' : 'down';
+          noteEl.textContent = data.has_shock
+            ? ('Main shock: ' + facLbl + ' ' + dirLbl + ' · 252-day empirical betas')
+            : 'Move any slider to test a macro shock';
+        }
+      } catch (_) {}
+    }, 110);
+  }
+
+  [slBrent, sl10y, slInr, slJpy, slCu].forEach(function (el) {
+    el.addEventListener('input', runSim);
+  });
+
+  document.querySelectorAll('.js-sim-preset').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      slBrent.value = btn.getAttribute('data-brent');
+      sl10y.value = btn.getAttribute('data-us10y');
+      slInr.value = btn.getAttribute('data-inr');
+      slJpy.value = btn.getAttribute('data-jpy');
+      slCu.value = btn.getAttribute('data-copper');
+      runSim();
+    });
+  });
+
+  var resetBtn = document.getElementById('simResetBtn');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', function () {
+      slBrent.value = 0; sl10y.value = 0; slInr.value = 0; slJpy.value = 0; slCu.value = 0;
+      runSim();
+    });
+  }
+})();
+</script>
+{% endif %}
+
+<style>
+  .matrix-table th.sticky-col, .matrix-table td.sticky-col {
+    position: sticky; left: 0; z-index: 1;
+    background: var(--surface-elevated);
+    box-shadow: 2px 0 6px rgba(15, 23, 42, 0.04);
+  }
+  .matrix-table thead th.sticky-col { z-index: 3; background: var(--surface-tint); }
+</style>
+
+{% endblock %}

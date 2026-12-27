@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Companies ({{ stats.companies }}) — Causal Lab{% endblock %}
+{% block content %}
+
+<header class="today-head" style="padding-bottom:16px; margin-bottom:18px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">{{ stats.companies }} flagship companies across 5 global hubs and 15 industries</p>
+      <h1 class="today-title" style="margin-bottom:4px;">Companies</h1>
+      <p class="muted" style="margin:0; font-size:15px;">Open any company for our plain-English read, 5-year price history with news marked, financials, and supply chain.</p>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;" class="no-print">
+      <a href="/compare?view=companies" class="btn sm">Compare stocks {{ icon('arrow-right', 13) }}</a>
+      <div class="segmented" role="group" aria-label="Company layout">
+        <button type="button" class="seg-btn active" id="coViewGrid" aria-pressed="true">Cards</button>
+        <button type="button" class="seg-btn" id="coViewList" aria-pressed="false">Table</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<form method="get" action="/companies" class="search-form">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search ticker, company, or industry (e.g. NVDA, IndiGo, ASML, TSMC, BYD)..." class="search-input" aria-label="Search companies">
+  <button type="submit" class="btn primary">{{ icon('search', 14) }} Search</button>
+  {% if q or selected_hub or selected_sector %}
+  <a href="/companies" class="btn">Clear</a>
+  {% endif %}
+</form>
+
+<div class="filter-bar compact">
+  <span class="muted" style="font-size:12px; font-weight:600;">Region:</span>
+  <a href="/companies" class="chip {% if not selected_hub %}active{% endif %}">All ({{ stats.companies }})</a>
+  {% for hkey, hmeta in hubs.items() %}
+  <a href="/companies?hub={{ hkey }}" class="chip {% if selected_hub == hkey %}active{% endif %}">{{ hmeta.short }}</a>
+  {% endfor %}
+  <a href="#watchlist" class="chip js-watchlist-filter" style="margin-left:auto;">&#9733; My Watchlist (<span class="js-watchlist-count">0</span>)</a>
+</div>
+
+<div class="filter-bar compact">
+  <span class="muted" style="font-size:12px; font-weight:600;">Industry:</span>
+  <a href="/companies{% if selected_hub %}?hub={{ selected_hub }}{% endif %}" class="chip {% if not selected_sector %}active{% endif %}">All</a>
+  {% for sec in all_sectors %}
+  <a href="/companies?sector={{ sec | urlencode }}" class="chip {% if selected_sector == sec %}active{% endif %}">{{ sec }}</a>
+  {% endfor %}
+</div>
+
+<div id="watchlistEmptyNotice" class="empty-state-card" style="display:none; margin-bottom:14px;">
+  <h3>No starred companies yet</h3>
+  <p>Star any company (&#9734;) below to track it in your watchlist.</p>
+</div>
+
+{% if not companies %}
+<div class="empty-state-card">
+  <h3>No companies matched this filter</h3>
+  <p>Try clearing your filter to browse all {{ stats.companies }} tracked companies.</p>
+  <a href="/companies" class="btn sm primary">Show all companies</a>
+</div>
+{% else %}
+<!-- CARD GRID VIEW -->
+<div id="companiesCardGrid" class="company-grid">
+  {% for c in companies %}
+  <article class="card" style="display:flex; flex-direction:column; justify-content:space-between; gap:10px; margin-bottom:0; padding:16px;" data-watch-tickers="{{ c.ticker }}">
+    <div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+        <a href="/companies/{{ c.ticker }}" style="font-weight:700; font-size:14px; color:var(--accent);">{{ c.ticker }}</a>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span class="muted" style="font-size:12px;">{{ c.hub | human_hub }}</span>
+          <button type="button" class="star-btn js-star-btn" data-ticker="{{ c.ticker }}" aria-label="Star {{ c.ticker }}">&#9734;</button>
+        </div>
+      </div>
+      <a href="/companies/{{ c.ticker }}" style="display:block;">
+        <div style="font-size:16.5px; font-weight:650; line-height:1.3; margin-bottom:2px;">{{ c.name }}</div>
+        <div class="muted" style="font-size:12.5px;">{{ c.sector }} &middot; {{ c.exchange }}</div>
+      </a>
+    </div>
+
+    {% if c.spark %}
+    <a href="/companies/{{ c.ticker }}" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding-top:10px; border-top:1px solid var(--line);">
+      <div>
+        <div style="font-size:15.5px; font-weight:650;">{{ c.spark.close | fmt_num(2) }}</div>
+        {% if c.spark.chg_20d_pct is not none %}
+        {% set up20 = c.spark.chg_20d_pct >= 0 %}
+        <span class="{{ 'up' if up20 else 'down' }}" style="font-size:12px; font-weight:600;">
+          <span aria-hidden="true">{{ '▲' if up20 else '▼' }}</span> {{ "%.1f"|format(c.spark.chg_20d_pct | abs) }}% <span class="muted" style="font-weight:400;">1M</span>
+        </span>
+        {% endif %}
+      </div>
+      {{ c.spark.svg | safe }}
+    </a>
+    {% else %}
+    <div class="muted" style="font-size:12.5px; padding-top:10px; border-top:1px solid var(--line);">Price history pending</div>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+
+<!-- COMPACT TABLE VIEW -->
+<div id="companiesTableWrap" class="table-wrap" style="display:none;">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th data-sortable>Ticker</th>
+        <th data-sortable>Company</th>
+        <th data-sortable>Region</th>
+        <th data-sortable>Industry</th>
+        <th class="num" data-sortable>Latest Close</th>
+        <th class="num" data-sortable>1-Month Move</th>
+        <th>20D Trend</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in companies %}
+      <tr data-watch-tickers="{{ c.ticker }}">
+        <td style="white-space:nowrap;" data-sort="{{ c.ticker }}">
+          <button type="button" class="star-btn js-star-btn" data-ticker="{{ c.ticker }}" aria-label="Star {{ c.ticker }}" style="font-size:14px; padding:0 4px 0 0;">&#9734;</button>
+          <a href="/companies/{{ c.ticker }}" style="font-weight:700; text-decoration:underline;">{{ c.ticker }}</a>
+        </td>
+        <td><a href="/companies/{{ c.ticker }}" style="font-weight:600;">{{ c.name }}</a> <span class="muted" style="font-size:12px;">({{ c.exchange }})</span></td>
+        <td style="font-size:13px;">{{ c.hub | human_hub }}</td>
+        <td style="font-size:13px;">{{ c.sector }}</td>
+        <td class="num" data-sort="{{ c.spark.close if c.spark and c.spark.close is not none else 0 }}">{{ c.spark.close | fmt_num(2) if c.spark and c.spark.close is not none else "—" }}</td>
+        <td class="num" data-sort="{{ c.spark.chg_20d_pct if c.spark and c.spark.chg_20d_pct is not none else -9999 }}">
+          {% if c.spark and c.spark.chg_20d_pct is not none %}
+          {% set up20 = c.spark.chg_20d_pct >= 0 %}
+          <span class="dir-pill {{ 'up' if up20 else 'down' }}">
+            <span aria-hidden="true">{{ '▲' if up20 else '▼' }}</span> {{ "%.1f"|format(c.spark.chg_20d_pct | abs) }}%
+          </span>
+          {% else %}—{% endif %}
+        </td>
+        <td>{% if c.spark %}{{ c.spark.svg | safe }}{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<script>
+(function(){
+  var gridEl = document.getElementById('companiesCardGrid');
+  var tblEl = document.getElementById('companiesTableWrap');
+  var bGrid = document.getElementById('coViewGrid');
+  var bList = document.getElementById('coViewList');
+  if (!gridEl || !tblEl || !bGrid || !bList) return;
+  function setMode(m) {
+    var list = (m === 'list');
+    gridEl.style.display = list ? 'none' : '';
+    tblEl.style.display = list ? '' : 'none';
+    bList.classList.toggle('active', list);
+    bList.setAttribute('aria-pressed', list ? 'true' : 'false');
+    bGrid.classList.toggle('active', !list);
+    bGrid.setAttribute('aria-pressed', !list ? 'true' : 'false');
+    try { localStorage.setItem('causallab_companies_view', m); } catch (_) {}
+  }
+  bGrid.addEventListener('click', function(){ setMode('grid'); });
+  bList.addEventListener('click', function(){ setMode('list'); });
+  try { if (localStorage.getItem('causallab_companies_view') === 'list') setMode('list'); } catch (_) {}
+})();
+</script>
+{% endblock %}

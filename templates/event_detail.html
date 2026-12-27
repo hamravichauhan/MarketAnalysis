@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ event.title }} — Causal Lab{% endblock %}
+{% block content %}
+
+<p class="today-kicker" style="margin-bottom:10px;">
+  <a href="/" class="text-link">&larr; Back to Today</a>
+</p>
+
+<!-- ANSWER-FIRST EVENT HEADER -->
+<header class="today-head">
+  <div class="today-kicker">
+    <span>{{ event.event_date }}</span>
+    <span>&middot; {{ event.source_count }} source{{ 's' if event.source_count != 1 else '' }}</span>
+    {% if event.convergent_origins_count >= 2 %}
+    <span>&middot; Confirmed across {{ event.convergent_origins_count }} feeds</span>
+    {% endif %}
+    {% if max_match_confidence %}
+    <span>&middot; Match strength: <strong style="color:var(--text);">{{ max_match_confidence | match_strength }}</strong> <span class="tip-icon" tabindex="0" data-tip="{{ max_match_confidence | match_strength_tip }}">?</span></span>
+    {% endif %}
+  </div>
+  <h1 class="today-title">{{ event.title }}</h1>
+  {% if event.summary %}
+  <p class="answer-lead" style="color:var(--text-sec); font-size:15.5px;">{{ event.summary }}</p>
+  {% endif %}
+
+  <div class="tag-row" style="margin-top:12px;">
+    {% for h in event.hubs %}<a href="/?hub={{ h }}" class="chip">{{ hubs[h].label if h in hubs else (h | human_hub) }}</a>{% endfor %}
+    {% for ch in event.macro_channels %}
+      {% set d = event.channel_direction.get(ch, 'NEUTRAL') %}
+      <a href="/?channel={{ ch }}" class="chip">
+        {{ channels[ch].label if ch in channels else ch }}
+        {% if d == 'UP' %}<span class="pos">&uarr;</span>{% elif d == 'DOWN' %}<span class="neg">&darr;</span>{% endif %}
+      </a>
+    {% endfor %}
+    {% for sec in event.sectors %}<span class="chip">{{ sec }}</span>{% endfor %}
+  </div>
+</header>
+
+<div class="grid-2" style="margin-top:24px;">
+  <div>
+    <!-- LINKED COMPANIES (Grouped by industry when broad/tied) -->
+    <section id="companies" aria-label="Affected companies">
+      {% if linked_dossiers %}
+        <div class="section-label" style="margin-top:0;">
+          <span>{% if is_broad_impact %}Broad impact: {{ linked_dossiers | length }} companies (grouped by industry){% else %}Companies affected ({{ linked_dossiers | length }}){% endif %}</span>
+        </div>
+
+        {% if is_broad_impact %}
+          {% for grp in sector_groups %}
+          <div style="margin-bottom:20px;">
+            <h3 style="margin:0 0 8px; font-size:15px; font-weight:650; color:var(--text);">{{ grp.sector }} <span class="muted" style="font-weight:500;">({{ grp.dossiers | length }})</span></h3>
+            <div class="editorial-feed">
+              {% for d in grp.dossiers %}
+              {% set d_cls = 'up' if d.direction == 'TAILWIND' else ('down' if d.direction == 'HEADWIND' else 'mixed') %}
+              {% set d_arr = '▲' if d.direction == 'TAILWIND' else ('▼' if d.direction == 'HEADWIND' else '◆') %}
+              <div class="event-row" style="padding:11px 2px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="star-btn js-star-btn" data-ticker="{{ d.ticker }}" aria-label="Star {{ d.ticker }}">&#9734;</button>
+                    <a href="/companies/{{ d.ticker }}" style="font-weight:650;">{{ d.company_name }}</a>
+                    <span class="muted" style="font-size:13px;">{{ d.ticker }}</span>
+                    <span class="dir-pill {{ d_cls }}"><span aria-hidden="true">{{ d_arr }}</span> {{ d.direction | human_dir }}</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:10px; font-size:13px;">
+                    <span class="muted">{{ d.primary_mechanism | human_mech }} &middot; {{ d.match_confidence | match_strength }}</span>
+                    <a href="/dossiers/{{ d.id }}" class="text-link">Breakdown {{ icon('arrow-right', 12) }}</a>
+                  </div>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+        {% else %}
+          <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:12px; margin-bottom:24px;">
+            {% for d in linked_dossiers %}
+            {% set d_cls = 'up' if d.direction == 'TAILWIND' else ('down' if d.direction == 'HEADWIND' else 'mixed') %}
+            {% set d_arr = '▲' if d.direction == 'TAILWIND' else ('▼' if d.direction == 'HEADWIND' else '◆') %}
+            <article class="card" style="margin-bottom:0; padding:16px;">
+              <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+                <a href="/companies/{{ d.ticker }}" style="font-weight:700; font-size:13.5px;">{{ d.ticker }}</a>
+                <span class="dir-pill {{ d_cls }}"><span aria-hidden="true">{{ d_arr }}</span> {{ d.direction | human_dir }}</span>
+                <button type="button" class="star-btn js-star-btn" data-ticker="{{ d.ticker }}" aria-label="Star {{ d.ticker }}" style="margin-left:auto;">&#9734;</button>
+              </div>
+              <h3 style="margin:0 0 4px; font-size:16.5px; font-weight:650;"><a href="/dossiers/{{ d.id }}">{{ d.company_name }}</a></h3>
+              <p class="muted" style="font-size:13px; margin:0 0 10px;">
+                {{ d.hub | human_hub }} &middot; {{ d.sector }} &middot; {{ d.order_type | human_order }}
+                <br>Driver: <strong style="color:var(--text);">{{ d.primary_mechanism | human_mech }}</strong>
+                &middot; Match: <strong style="color:var(--text);">{{ d.match_confidence | match_strength }}</strong>
+                <span class="tip-icon" tabindex="0" data-tip="{{ d.match_confidence | match_strength_tip }}">?</span>
+              </p>
+              <a href="/dossiers/{{ d.id }}" class="text-link" style="font-size:13.5px;">Read explanation {{ icon('arrow-right', 13) }}</a>
+            </article>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endif %}
+
+      <div class="section-label">
+        <span>Other companies with exposure ({{ exposed_companies | length }})</span>
+      </div>
+      {% if exposed_companies %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th data-sortable>Company</th>
+              <th data-sortable>Region &amp; Industry</th>
+              <th>Connection</th>
+              <th data-sortable>Likely Direction</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in exposed_companies %}
+            {% set c_cls = 'up' if c.direction_hint == 'TAILWIND' else ('down' if c.direction_hint == 'HEADWIND' else 'mixed') %}
+            {% set c_arr = '▲' if c.direction_hint == 'TAILWIND' else ('▼' if c.direction_hint == 'HEADWIND' else '◆') %}
+            <tr>
+              <td data-sort="{{ c.ticker }}">
+                <div style="display:flex; align-items:center; gap:5px;">
+                  <button type="button" class="star-btn js-star-btn" data-ticker="{{ c.ticker }}" aria-label="Star {{ c.ticker }}">&#9734;</button>
+                  <div>
+                    <a href="/companies/{{ c.ticker }}" style="font-weight:650; text-decoration:underline;">{{ c.ticker }}</a>
+                    <div class="muted" style="font-size:12px;">{{ c.name }}</div>
+                  </div>
+                </div>
+              </td>
+              <td style="font-size:13px;">{{ c.hub | human_hub }}<br><span class="muted">{{ c.sector }}</span></td>
+              <td style="font-size:13px;">{{ c.pathway }}</td>
+              <td>
+                <span class="dir-pill {{ c_cls }}"><span aria-hidden="true">{{ c_arr }}</span> {{ c.direction_hint | human_dir }}</span>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state-card" style="padding:18px;">
+        <p>No direct match or strong market sensitivity across the {{ stats.companies }} tracked companies.</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- ORIGINAL NEWS REPORTS -->
+    <section style="margin-top:26px;" aria-label="Original news reports">
+      <div class="section-label"><span>Original reports ({{ signals | length }})</span></div>
+      <div class="editorial-feed">
+        {% for s in signals %}
+        <div class="event-row">
+          <div class="event-meta">
+            <strong>{{ s.source_name }}</strong>
+            <span>&middot; {{ 'Official / Primary' if s.source_tier == 1 else 'News feed' }}</span>
+            <span>&middot; {{ s.published_at[:16] }}</span>
+          </div>
+          <div style="font-weight:600; font-size:15.5px; margin-bottom:4px;">
+            <a href="{{ s.external_url or s.url }}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:4px; text-decoration:underline;">
+              {{ s.title }} {{ icon('external-link', 13) }}
+            </a>
+          </div>
+          {% if s.summary %}
+          <p class="muted" style="font-size:13.5px; margin:0;">{{ s.summary[:340] }}</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <aside>
+    <div class="card">
+      <div class="card-title">
+        <span>Story relevance ({{ event.market_impact_score }}/100)</span>
+        <span class="tip-icon" tabindex="0" data-tip="Scored up to 25 points across four factors: source agreement, authority, market reach, and linked price move. Not a prediction of accuracy.">?</span>
+      </div>
+      {% set b_items = [
+        ('Sources agree', event.breakdown.get('corroboration', 0)),
+        ('Primary / official source', event.breakdown.get('official', 0)),
+        ('Market reach', event.breakdown.get('materiality', 0)),
+        ('Linked price move', event.breakdown.get('shock', 0)),
+      ] %}
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        {% for blbl, bval in b_items %}
+        <div>
+          <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:4px;">
+            <span>{{ blbl }}</span>
+            <span><strong>{{ bval }}</strong> / 25</span>
+          </div>
+          <span class="score-track" style="width:100%; height:6px;">
+            <span class="score-fill" style="width:{{ (bval / 25.0 * 100) | round(0) }}%; background:var(--accent);"></span>
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}

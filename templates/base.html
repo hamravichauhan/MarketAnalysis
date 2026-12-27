@@ -1,0 +1,222 @@
+{% from "_icons.html" import icon -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Causal Lab — Global Market Research{% endblock %}</title>
+  <meta name="description" content="See what moved global markets, why a company may be affected, and whether past calls were right. Research only, not financial advice.">
+  <meta property="og:site_name" content="Causal Lab">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="/static/og-card.svg">
+  <meta id="themeColorMeta" name="theme-color" content="#F7F8FA">
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="preload" href="/static/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/newsreader-logo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/tokens.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=15">
+  <script type="speculationrules">
+  {
+    "prerender": [
+      {
+        "where": {
+          "and": [
+            { "href_matches": "/*" },
+            { "not": { "href_matches": "/api/*" } },
+            { "not": { "href_matches": "/_internal/*" } }
+          ]
+        },
+        "eagerness": "moderate"
+      }
+    ]
+  }
+  </script>
+  <script>
+    (function () {
+      var saved = localStorage.getItem('causallab_theme');
+      var t = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', t);
+      var meta = document.getElementById('themeColorMeta');
+      if (meta) meta.setAttribute('content', t === 'dark' ? '#12161C' : '#F7F8FA');
+    })();
+  </script>
+</head>
+<body>
+<div id="navProgressBar" class="nav-progress-bar" aria-hidden="true"></div>
+<a href="#main-content" class="skip-link">Skip to content</a>
+
+<header class="site-header">
+  <div class="shell nav-top">
+    <a href="/" class="brand" aria-label="Causal Lab home">
+      <span class="brand-text logo-serif">Causal Lab</span>
+    </a>
+
+    <nav class="nav-primary" aria-label="Main navigation">
+      <a href="/" class="nav-primary-link {% if active_section == 'today' %}active{% endif %}" {% if active_section == 'today' %}aria-current="page"{% endif %}>Today</a>
+      <a href="/companies" class="nav-primary-link {% if active_section == 'companies' %}active{% endif %}" {% if active_section == 'companies' %}aria-current="page"{% endif %}>Companies</a>
+      <a href="/macro" class="nav-primary-link {% if active_section == 'markets' %}active{% endif %}" {% if active_section == 'markets' %}aria-current="page"{% endif %}>Markets</a>
+      <a href="/playground?tab=network" class="nav-primary-link {% if active_section == 'explore' %}active{% endif %}" {% if active_section == 'explore' %}aria-current="page"{% endif %}>Explore</a>
+      <a href="/scorecard" class="nav-primary-link {% if active_section == 'track_record' %}active{% endif %}" {% if active_section == 'track_record' %}aria-current="page"{% endif %}>Track record</a>
+    </nav>
+
+    <div class="nav-right">
+      <button type="button" id="openCmdBtn" class="search-trigger" title="Search a company or topic (Press / or Cmd+K)" aria-label="Search companies or topics">
+        {{ icon('search', 15) }}
+        <span class="search-trigger-text">
+          <span class="search-trigger-full">Search company or topic</span>
+          <span class="search-trigger-short">Search&hellip;</span>
+        </span>
+        <span class="kbd-hint">/</span>
+      </button>
+
+      <button type="button" id="wlDrawerBtn" class="icon-btn wl-trigger" title="Open My Watchlist" aria-label="Open My Watchlist" aria-expanded="false" aria-controls="wlDrawer">
+        {{ icon('star', 16) }}
+        <span class="wl-count-pill js-watchlist-count">0</span>
+      </button>
+
+      <button type="button" id="themeBtn" class="icon-btn" title="Switch light or dark theme" aria-label="Switch light or dark theme" aria-pressed="false">Dark</button>
+    </div>
+  </div>
+
+  <div class="subnav-bar">
+    <div class="shell subnav-inner">
+      {% if active_section == 'companies' %}
+      <nav class="nav-links" aria-label="Companies section">
+        <a href="/companies" class="nav-link {% if active_subnav == 'companies' %}active{% endif %}" {% if active_subnav == 'companies' %}aria-current="page"{% endif %}>Directory ({{ stats.companies }})</a>
+        <a href="/dossiers" class="nav-link {% if active_subnav == 'dossiers' %}active{% endif %}" {% if active_subnav == 'dossiers' %}aria-current="page"{% endif %}>All company impacts</a>
+        <a href="/filings" class="nav-link {% if active_subnav == 'filings' %}active{% endif %}" {% if active_subnav == 'filings' %}aria-current="page"{% endif %}>Filings</a>
+        <a href="/compare?view=companies" class="nav-link {% if active_subnav == 'compare_companies' %}active{% endif %}" {% if active_subnav == 'compare_companies' %}aria-current="page"{% endif %}>Compare stocks</a>
+      </nav>
+      {% elif active_section == 'markets' %}
+      <nav class="nav-links" aria-label="Markets section">
+        <a href="/macro" class="nav-link {% if active_subnav == 'macro' %}active{% endif %}" {% if active_subnav == 'macro' %}aria-current="page"{% endif %}>Global markets</a>
+        <a href="/compare?view=sectors" class="nav-link {% if active_subnav == 'compare_sectors' %}active{% endif %}" {% if active_subnav == 'compare_sectors' %}aria-current="page"{% endif %}>Industries &amp; regions</a>
+        <a href="/playground?tab=heatmap" class="nav-link {% if active_subnav == 'playground_heatmap' %}active{% endif %}" {% if active_subnav == 'playground_heatmap' %}aria-current="page"{% endif %}>Heat grid</a>
+      </nav>
+      {% elif active_section == 'explore' %}
+      <nav class="nav-links" aria-label="Explore tools">
+        <a href="/playground?tab=network" class="nav-link {% if active_subnav == 'playground_network' %}active{% endif %}" {% if active_subnav == 'playground_network' %}aria-current="page"{% endif %}>Supply chain</a>
+        <a href="/playground?tab=correlation" class="nav-link {% if active_subnav == 'playground_correlation' %}active{% endif %}" {% if active_subnav == 'playground_correlation' %}aria-current="page"{% endif %}>Correlation</a>
+        <a href="/playground?tab=replay" class="nav-link {% if active_subnav == 'playground_replay' %}active{% endif %}" {% if active_subnav == 'playground_replay' %}aria-current="page"{% endif %}>Time machine</a>
+        <a href="/compare?view=simulator" class="nav-link {% if active_subnav == 'compare_simulator' %}active{% endif %}" {% if active_subnav == 'compare_simulator' %}aria-current="page"{% endif %}>What-if</a>
+        <a href="/dataset" class="nav-link {% if active_subnav == 'dataset' %}active{% endif %}" {% if active_subnav == 'dataset' %}aria-current="page"{% endif %}>Data</a>
+        <a href="/proof#fun-100" class="nav-link">$100 toy</a>
+      </nav>
+      {% elif active_section == 'track_record' %}
+      <nav class="nav-links" aria-label="Track record section">
+        <a href="/scorecard" class="nav-link {% if active_subnav in ('scorecard', 'compare_thesis') %}active{% endif %}" {% if active_subnav in ('scorecard', 'compare_thesis') %}aria-current="page"{% endif %}>Timeline</a>
+        <a href="/proof" class="nav-link {% if active_subnav == 'proof' %}active{% endif %}" {% if active_subnav == 'proof' %}aria-current="page"{% endif %}>Daily proof</a>
+        <a href="/lab" class="nav-link {% if active_subnav == 'lab' %}active{% endif %}" {% if active_subnav == 'lab' %}aria-current="page"{% endif %}>Accuracy by slice</a>
+        <a href="/sources" class="nav-link {% if active_subnav == 'sources' %}active{% endif %}" {% if active_subnav == 'sources' %}aria-current="page"{% endif %}>News sources</a>
+        <a href="/methodology" class="nav-link {% if active_subnav == 'methodology' %}active{% endif %}" {% if active_subnav == 'methodology' %}aria-current="page"{% endif %}>How it works</a>
+      </nav>
+      {% else %}
+      <nav class="nav-links" aria-label="Today section">
+        <a href="/" class="nav-link {% if active_subnav == 'desk' %}active{% endif %}" {% if active_subnav == 'desk' %}aria-current="page"{% endif %}>Overview</a>
+        <a href="/briefing" class="nav-link {% if active_subnav == 'briefing' %}active{% endif %}" {% if active_subnav == 'briefing' %}aria-current="page"{% endif %}>1-min brief</a>
+      </nav>
+      {% endif %}
+
+      {% if freshness %}
+      <span class="fresh-pill desktop-only" title="Latest verified market data timestamp">
+        <span class="fresh-dot {% if freshness.is_closed %}closed{% endif %}" aria-hidden="true"></span>
+        {{ freshness.label }}
+      </span>
+      {% endif %}
+    </div>
+  </div>
+</header>
+
+<main id="main-content" class="shell main-content">
+  {% block content %}{% endblock %}
+</main>
+
+<nav class="bottom-nav" aria-label="Mobile navigation">
+  <a href="/" class="bottom-nav-link {% if active_section == 'today' %}active{% endif %}" {% if active_section == 'today' %}aria-current="page"{% endif %}>
+    {{ icon('sun', 20) }}
+    <span>Today</span>
+  </a>
+  <a href="/companies" class="bottom-nav-link {% if active_section == 'companies' %}active{% endif %}" {% if active_section == 'companies' %}aria-current="page"{% endif %}>
+    {{ icon('building', 20) }}
+    <span>Companies</span>
+  </a>
+  <a href="/macro" class="bottom-nav-link {% if active_section == 'markets' %}active{% endif %}" {% if active_section == 'markets' %}aria-current="page"{% endif %}>
+    {{ icon('trending-up', 20) }}
+    <span>Markets</span>
+  </a>
+  <a href="/playground?tab=network" class="bottom-nav-link {% if active_section == 'explore' %}active{% endif %}" {% if active_section == 'explore' %}aria-current="page"{% endif %}>
+    {{ icon('compass', 20) }}
+    <span>Explore</span>
+  </a>
+  <a href="/scorecard" class="bottom-nav-link {% if active_section == 'track_record' %}active{% endif %}" {% if active_section == 'track_record' %}aria-current="page"{% endif %}>
+    {{ icon('check-square', 20) }}
+    <span>Track record</span>
+  </a>
+</nav>
+
+<footer class="site-footer">
+  <div class="shell" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; align-items:center;">
+    <span>Causal Lab &middot; Research only &mdash; NOT financial advice or trading recommendations.</span>
+    <span style="display:flex; flex-wrap:wrap; gap:14px;">
+      <a href="/methodology" style="text-decoration:underline;">How it works</a>
+      <a href="/proof" style="text-decoration:underline;">Daily proof</a>
+      <a href="/sources" style="text-decoration:underline;">News sources</a>
+      <a href="/dataset" style="text-decoration:underline;">Data</a>
+    </span>
+    <a href="/_internal/archive-dump" class="hp-trap" aria-hidden="true" tabindex="-1" rel="nofollow">Archive</a>
+  </div>
+</footer>
+
+<div id="clToast" class="cl-toast" role="status" aria-live="polite"></div>
+
+<!-- Slide-Over Personal Watchlist Drawer (localStorage — zero login) -->
+<div id="wlDrawerBackdrop" class="wl-drawer-backdrop" hidden></div>
+<aside id="wlDrawer" class="wl-drawer" hidden role="dialog" aria-modal="true" aria-label="My Watchlist">
+  <div class="wl-drawer-head">
+    <div style="display:flex; align-items:center; gap:8px;">
+      {{ icon('star-filled', 17) }}
+      <h2>My Watchlist</h2>
+      <span class="wl-count-pill js-watchlist-count">0</span>
+    </div>
+    <button type="button" id="wlDrawerClose" class="btn sm ghost" aria-label="Close watchlist">{{ icon('x', 16) }}</button>
+  </div>
+  <div id="wlDrawerBody" class="wl-drawer-body">
+    <div class="empty-state-card" style="padding:20px 14px;">
+      <p style="font-size:13px;">Star any company (&#9734;) across Causal Lab to track it here with latest closes.</p>
+    </div>
+  </div>
+  <div id="wlDrawerFoot" class="wl-drawer-foot">
+    <a href="/companies" class="btn sm" style="flex:1; justify-content:center;">Browse {{ stats.companies }} companies</a>
+  </div>
+</aside>
+
+<!-- Instant Search Palette (Press / or Cmd+K) -->
+<div id="cmdOverlay" class="cmd-overlay" hidden aria-modal="true" role="dialog" aria-label="Quick search">
+  <div class="cmd-modal">
+    <div style="display:flex; gap:10px; align-items:center; border-bottom:1px solid var(--line); padding:13px 16px;">
+      <span style="color:var(--accent); display:inline-flex;">{{ icon('search', 18) }}</span>
+      <label for="cmdInput" class="sr-only">Search any company, news topic, or two stock tickers to compare</label>
+      <input id="cmdInput" type="text" placeholder="Search Nvidia, India, oil, or type 'NVDA TSM' to compare..." style="border:none; outline:none; flex:1; background:transparent; color:var(--text); padding:4px; font-size:15px;">
+      <button type="button" id="closeCmdBtn" class="btn sm">Close</button>
+    </div>
+    <div id="cmdResults" style="max-height:360px; overflow-y:auto; padding:14px 16px;">
+      <div class="muted" style="font-size:12px; font-weight:600; margin-bottom:10px;">Quick jumps</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a href="/briefing" class="chip">1-min brief</a>
+        <a href="/companies" class="chip">All companies</a>
+        <a href="/dossiers" class="chip">All company impacts</a>
+        <a href="/filings" class="chip">Filings</a>
+        <a href="/playground?tab=heatmap" class="chip">Heat grid</a>
+        <a href="/playground?tab=network" class="chip">Supply chain</a>
+        <a href="/compare?view=simulator" class="chip">What-if</a>
+        <a href="/scorecard" class="chip">Track record</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/ux.js?v=8" defer></script>
+<script src="/static/charts.js?v=14" defer></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "causal-lab",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-26",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "ANALYST_SPACE_URL": "https://singhkingop-causal-lab-analyst.hf.space",
+    "COLLECTOR_SPACE_URL": "https://singhkingop-causal-lab-collector.hf.space"
+  },
+  "triggers": {
+    "crons": ["*/30 * * * *"]
+  }
+}
