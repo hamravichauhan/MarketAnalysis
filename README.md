@@ -112,3 +112,12 @@ TESTING=1 .venv/bin/pytest -v
 ```
 
 Open [http://127.0.0.1:8010](http://127.0.0.1:8010) in your browser.
+
+---
+
+## License & Intellectual Property
+
+**Copyright © 2026 Ravi Chauhan — All Rights Reserved.**
+
+This repository is **source-available for portfolio, technical, and hackathon review only**. No permission is granted to copy, redistribute, re-host, modify, or commercialize this codebase without prior written permission. All production databases, private datasets, and credentials remain strictly private and excluded from this repository. See [LICENSE](LICENSE) for full terms.
+
