@@ -115,6 +115,12 @@ Open [http://127.0.0.1:8010](http://127.0.0.1:8010) in your browser.
 
 ---
 
+## Related Projects in This Ecosystem
+- **[Meridian (`meridian-geo`)](https://github.com/hamravichauhan/meridian-geo)** — Independent geopolitical intelligence & official data briefs with Number & Quote Lock ([Live Demo](https://meridian-geo.ravichauhanbhai26.workers.dev))
+- **[ExtrovertNerd (`extrovertnerd-intel`)](https://github.com/hamravichauhan/extrovertnerd-intel)** — Autonomous 13-vertical tech intelligence portal, MCP server & multi-channel publisher ([Live Demo](https://extrovertnerd.ravichauhanbhai26.workers.dev))
+
+---
+
 ## License & Intellectual Property
 
 **Copyright © 2026 Ravi Chauhan — All Rights Reserved.**
