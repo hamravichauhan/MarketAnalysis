@@ -712,8 +712,10 @@
     <button type="button" class="chip js-sim-preset" data-brent="0" data-us10y="0" data-inr="5" data-jpy="0" data-copper="0">Rupee weakens (+5%)</button>
     <button type="button" class="chip js-sim-preset" data-brent="0" data-us10y="0" data-inr="0" data-jpy="5" data-copper="0">Yen weakens (+5%)</button>
     <button type="button" class="chip js-sim-preset" data-brent="0" data-us10y="0" data-inr="0" data-jpy="0" data-copper="15">Copper surge (+15%)</button>
+    <button type="button" class="chip" id="simWatchlistToggle" aria-pressed="false" title="Filter results to your starred watchlist companies">★ My Watchlist only</button>
     <button type="button" class="btn sm ghost" id="simResetBtn" style="margin-left:auto;">Reset</button>
   </div>
+  <div id="simWatchlistBanner" class="muted" style="display:none; margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--surface-tint); font-size:13px;"></div>
 </div>
 
 <div class="card">
@@ -730,17 +732,18 @@
     <div class="section-head"><h2>Top 5 beneficiaries</h2></div>
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr><th>Company</th><th>Region</th><th class="num">Est. move</th><th class="num">5Y analog</th></tr></thead>
+        <thead><tr><th>Company</th><th>Region</th><th class="num">Est. move</th><th class="num">Likely range</th><th class="num">5Y analog</th></tr></thead>
         <tbody id="simBenBody">
           {% for r in sim_data.beneficiaries %}
           <tr>
             <td><a href="/companies/{{ r.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ r.ticker }}</a><div class="muted" style="font-size:11.5px;">{{ r.name }}</div></td>
             <td style="font-size:12px;">{{ r.hub | human_hub }}</td>
             <td class="num"><span class="dir-pill up">▲ {{ "%+.2f%%"|format(r.est_move_pct) }}</span></td>
+            <td class="num muted" style="font-size:11.5px;">{{ "%+.1f%%"|format(r.est_low_pct) }} to {{ "%+.1f%%"|format(r.est_high_pct) }}</td>
             <td class="num muted" style="font-size:11.5px;">{% if r.analog_5y %}N={{ r.analog_5y.n_events }} ({{ "%+.1f%%"|format(r.analog_5y.avg_alpha_5d) if r.analog_5y.avg_alpha_5d is not none else "—" }}){% else %}—{% endif %}</td>
           </tr>
           {% else %}
-          <tr><td colspan="4" class="muted">Move a slider above to run a scenario.</td></tr>
+          <tr><td colspan="5" class="muted">Move a slider above to run a scenario.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -751,17 +754,18 @@
     <div class="section-head"><h2>Top 5 most pressured</h2></div>
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr><th>Company</th><th>Region</th><th class="num">Est. move</th><th class="num">5Y analog</th></tr></thead>
+        <thead><tr><th>Company</th><th>Region</th><th class="num">Est. move</th><th class="num">Likely range</th><th class="num">5Y analog</th></tr></thead>
         <tbody id="simPresBody">
           {% for r in sim_data.pressured %}
           <tr>
             <td><a href="/companies/{{ r.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ r.ticker }}</a><div class="muted" style="font-size:11.5px;">{{ r.name }}</div></td>
             <td style="font-size:12px;">{{ r.hub | human_hub }}</td>
             <td class="num"><span class="dir-pill down">▼ {{ "%+.2f%%"|format(r.est_move_pct) }}</span></td>
+            <td class="num muted" style="font-size:11.5px;">{{ "%+.1f%%"|format(r.est_low_pct) }} to {{ "%+.1f%%"|format(r.est_high_pct) }}</td>
             <td class="num muted" style="font-size:11.5px;">{% if r.analog_5y %}N={{ r.analog_5y.n_events }} ({{ "%+.1f%%"|format(r.analog_5y.avg_alpha_5d) if r.analog_5y.avg_alpha_5d is not none else "—" }}){% else %}—{% endif %}</td>
           </tr>
           {% else %}
-          <tr><td colspan="4" class="muted">Move a slider above to run a scenario.</td></tr>
+          <tr><td colspan="5" class="muted">Move a slider above to run a scenario.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -797,7 +801,7 @@
 
   function renderRows(tbody, rows, dir) {
     if (!rows || !rows.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="muted">Move a slider above to see sensitivities.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">Move a slider above to see sensitivities.</td></tr>';
       return;
     }
     var arrow = dir === 'up' ? '▲ ' : '▼ ';
@@ -805,17 +809,32 @@
       var an = r.analog_5y
         ? ('N=' + r.analog_5y.n_events + ' (' + (r.analog_5y.avg_alpha_5d !== null ? fmtSign(r.analog_5y.avg_alpha_5d, 1, '%') : '—') + ')')
         : '—';
+      var rng = (r.est_low_pct !== undefined && r.est_high_pct !== undefined)
+        ? (fmtSign(r.est_low_pct, 1, '%') + ' to ' + fmtSign(r.est_high_pct, 1, '%'))
+        : '—';
       var hubLbl = HUB_LABELS[r.hub] || String(r.hub || '').replace(/_/g, ' ');
       return '<tr>' +
         '<td><a href="/companies/' + encodeURIComponent(r.ticker) + '" class="mono" style="font-weight:700; text-decoration:underline;">' + esc(r.ticker) + '</a>' +
         '<div class="muted" style="font-size:11.5px;">' + esc(r.name) + '</div></td>' +
         '<td style="font-size:12px;">' + esc(hubLbl) + '</td>' +
         '<td class="num"><span class="dir-pill ' + dir + '">' + arrow + fmtSign(r.est_move_pct, 2, '%') + '</span></td>' +
+        '<td class="num muted" style="font-size:11.5px;">' + esc(rng) + '</td>' +
         '<td class="num muted" style="font-size:11.5px;">' + esc(an) + '</td></tr>';
     }).join('');
   }
 
   var timer = null;
+  var wlOnly = false;
+  var wlBtn = document.getElementById('simWatchlistToggle');
+  var wlBanner = document.getElementById('simWatchlistBanner');
+
+  function getSavedWatchlist() {
+    try {
+      var raw = JSON.parse(localStorage.getItem('causal_watchlist_v1') || '[]');
+      return Array.isArray(raw) ? raw.filter(Boolean) : [];
+    } catch (_) { return []; }
+  }
+
   function runSim() {
     updateLabels();
     clearTimeout(timer);
@@ -825,6 +844,19 @@
                '&usd_inr_pct=' + encodeURIComponent(slInr.value) +
                '&usd_jpy_pct=' + encodeURIComponent(slJpy.value) +
                '&copper_pct=' + encodeURIComponent(slCu.value);
+      if (wlOnly) {
+        var saved = getSavedWatchlist();
+        if (!saved.length) {
+          if (wlBanner) {
+            wlBanner.style.display = 'block';
+            wlBanner.textContent = 'No starred companies yet — click ★ on any company card to build your watchlist.';
+          }
+          return;
+        }
+        qs += '&tickers=' + encodeURIComponent(saved.join(','));
+      } else if (wlBanner) {
+        wlBanner.style.display = 'none';
+      }
       try {
         var resp = await fetch('/api/v1/compare/simulate?' + qs, { credentials: 'same-origin' });
         if (!resp.ok) return;
@@ -834,15 +866,31 @@
         }
         renderRows(benBody, data.beneficiaries, 'up');
         renderRows(presBody, data.pressured, 'down');
+        if (wlBanner && wlOnly && data.watchlist_summary) {
+          var ws = data.watchlist_summary;
+          wlBanner.style.display = 'block';
+          wlBanner.innerHTML = '<strong>Watchlist Stress-Test (' + ws.count + ' starred stocks, equal-weight):</strong> ' +
+            'Estimated combined move <strong>' + fmtSign(ws.avg_est_move_pct, 2, '%') + '</strong> ' +
+            '(likely range ' + fmtSign(ws.est_low_pct, 1, '%') + ' to ' + fmtSign(ws.est_high_pct, 1, '%') + '). Historical sensitivity estimate only — not advice.';
+        }
         if (noteEl) {
           var facLbl = FACTOR_LABELS[data.dominant_factor] || data.dominant_factor;
           var dirLbl = data.dominant_direction === 'UP' ? 'up' : 'down';
           noteEl.textContent = data.has_shock
-            ? ('Main shock: ' + facLbl + ' ' + dirLbl + ' · 252-day empirical betas')
+            ? ('Main shock: ' + facLbl + ' ' + dirLbl + ' · 252-day empirical betas' + (wlOnly ? ' (My Watchlist)' : ''))
             : 'Move any slider to test a macro shock';
         }
       } catch (_) {}
     }, 110);
+  }
+
+  if (wlBtn) {
+    wlBtn.addEventListener('click', function () {
+      wlOnly = !wlOnly;
+      wlBtn.classList.toggle('active', wlOnly);
+      wlBtn.setAttribute('aria-pressed', wlOnly ? 'true' : 'false');
+      runSim();
+    });
   }
 
   [slBrent, sl10y, slInr, slJpy, slCu].forEach(function (el) {

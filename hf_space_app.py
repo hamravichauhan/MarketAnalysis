@@ -18,6 +18,19 @@ import json
 import os
 import time
 import traceback
+from typing import Any, Dict
+
+# IMPORTANT: `import spaces` MUST occur before `torch` / `gradio` / background threads
+# so Hugging Face ZeroGPU can patch `torch.cuda` cleanly for forked GPU workers.
+try:
+    import spaces  # type: ignore[import-not-found]
+except ImportError:
+    class _DummySpaces:
+        @staticmethod
+        def GPU(fn=None, **_kwargs):
+            return fn if fn is not None else (lambda f: f)
+    spaces = _DummySpaces()
+
 import gradio as gr  # type: ignore[import-not-found]
 
 from app import app as fastapi_app
@@ -42,36 +55,34 @@ def _bootstrap_fastapi_lifespan() -> None:
             mres = merge_collector_vault_into_analyst()
             print(f"[Causal Lab] Vault merge: {mres}", flush=True)
         _start_optional_refresh_loop()
-        import semantic_index
-        semantic_index.prewarm_analytics_cache(async_bg=True)
-        print(f"[Causal Lab] Bootstrap complete (role={ROLE}). Pre-warming semantic index & caches in background.", flush=True)
+        # Keep Space 1 (collector) parent process 100% PyTorch/CUDA-clean so HF ZeroGPU
+        # forked GPU workers (`run_nlp` & `run_qwen`) initialize CUDA cleanly every time.
+        # Space 2 (analyst) pre-warms BGE-M3 + BGE-Reranker-v2-m3 + quant caches in CPU RAM.
+        if ROLE != "collector":
+            import semantic_index
+            semantic_index.prewarm_analytics_cache(async_bg=True)
+            print(f"[Causal Lab] Bootstrap complete (role={ROLE}). Pre-warming semantic index & caches in background.", flush=True)
+        else:
+            print(f"[Causal Lab] Bootstrap complete (role={ROLE}). Parent kept CUDA-clean for ZeroGPU workers.", flush=True)
     except Exception:
         print("[Causal Lab] Bootstrap error:\n" + traceback.format_exc(), flush=True)
 
 
 _bootstrap_fastapi_lifespan()
 
-try:
-    import spaces  # type: ignore[import-not-found]
-except ImportError:
-    class _DummySpaces:
-        @staticmethod
-        def GPU(fn=None, **_kwargs):
-            return fn if fn is not None else (lambda f: f)
-    spaces = _DummySpaces()
 
-
-@spaces.GPU(duration=120)
-def _collector_nlp_gpu_worker(sample_limit: int = 30) -> str:
+@spaces.GPU(duration=60)
+def _collector_nlp_gpu_worker(sample_limit: int = 25) -> str:
     """Space 1 ZeroGPU/CPU NLP pass: FinBERT tone + GLiNER-large NER + BGE-M3 Embeddings."""
     t0 = time.monotonic()
     import local_models
-    from db import get_db_connection
+    from db import get_db_connection, init_db
     from causal_matcher import match_events_and_filings
     from hf_sync import backup_to_hf_dataset, restore_from_hf_dataset
     from security import clear_mem_cache
 
     restore_from_hf_dataset(role=ROLE)
+    init_db(force=True)
     lim = max(3, min(int(sample_limit or 40), 80))
     conn = get_db_connection()
     try:
@@ -98,19 +109,54 @@ def _collector_nlp_gpu_worker(sample_limit: int = 30) -> str:
     samples = []
     finbert_hits = 0
     gliner_hits = 0
-    for r in ev_rows[:10]:
+    finbert_updates = []
+    # Score up to 120 recent active events with real ProsusAI/finbert on GPU and persist to SQLite
+    conn = get_db_connection()
+    try:
+        recent_for_fb = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT id, title, summary
+                FROM event_clusters
+                WHERE status = 'active'
+                ORDER BY event_date DESC, market_impact_score DESC
+                LIMIT 120
+                """
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+    for idx_fb, r in enumerate(recent_for_fb):
         blob = f"{r['title']}. {str(r['summary'] or '')[:240]}"
         tone = local_models.analyze_financial_tone(blob, force_enable=True)
-        ents = local_models.extract_zero_shot_entities(blob, force_enable=True)
         if tone.get("engine") == "ProsusAI/finbert":
             finbert_hits += 1
-        if any(e.get("engine") == "gliner" for e in ents):
-            gliner_hits += 1
-        samples.append({
-            "title": str(r["title"])[:85],
-            "tone": tone,
-            "entities": [f"{e['text']} ({e['label']})" for e in ents[:5]],
-        })
+            finbert_updates.append((str(tone.get("label", "neutral")).lower(), float(tone.get("score", 0.5)), int(r["id"])))
+        if idx_fb < 10:
+            ents = local_models.extract_zero_shot_entities(blob, force_enable=True)
+            if any(e.get("engine") == "gliner" for e in ents):
+                gliner_hits += 1
+            samples.append({
+                "title": str(r["title"])[:85],
+                "tone": tone,
+                "entities": [f"{e['text']} ({e['label']})" for e in ents[:5]],
+            })
+
+    if finbert_updates:
+        conn = get_db_connection()
+        try:
+            conn.executemany(
+                "UPDATE event_clusters SET finbert_label = ?, finbert_score = ? WHERE id = ?",
+                finbert_updates,
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    import quant_engine
+    sent_mom = quant_engine.compute_sentiment_momentum()
 
     # Re-run causal matcher with models active so GLiNER & FinBERT enrich links
     prev_flag = os.environ.get("CAUSAL_LOCAL_MODELS_ENABLED")
@@ -132,6 +178,8 @@ def _collector_nlp_gpu_worker(sample_limit: int = 30) -> str:
         "events_scanned": len(ev_rows),
         "embeddings_dim": emb_dim,
         "finbert_classified": finbert_hits,
+        "finbert_persisted": len(finbert_updates),
+        "sentiment_momentum": sent_mom,
         "gliner_extracted": gliner_hits,
         "matcher": match_res,
         "hf_backup_status": backup_res.get("status"),
@@ -139,38 +187,71 @@ def _collector_nlp_gpu_worker(sample_limit: int = 30) -> str:
     }, indent=2)
 
 
-def run_collector_nlp_batch(sample_limit: int = 40) -> str:
+def _notify_analyst_reload() -> Dict[str, Any]:
+    """Pings Space 2 (Analyst) authenticated `/api/v1/internal/reload` so fresh GPU results go live in ~3s."""
+    if ROLE != "collector":
+        return {"status": "skipped_not_collector"}
+    tok = (os.getenv("CAUSAL_SYNC_SECRET") or os.getenv("HF_TOKEN") or "").strip()
+    host = (os.getenv("CAUSAL_ANALYST_SPACE_HOST") or "singhkingop-causal-lab-analyst.hf.space").strip()
+    if not tok or not host:
+        return {"status": "skipped_no_token"}
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            f"https://{host}/api/v1/internal/reload",
+            data=b"{}",
+            headers={
+                "Authorization": f"Bearer {tok}",
+                "X-Causal-Sync-Token": tok,
+                "Content-Type": "application/json",
+                "User-Agent": "CausalLab-CollectorSync/1.0",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return {"status": "notified", "http_status": r.status}
+    except Exception as exc:
+        return {"status": "notify_warn", "error": str(exc)[:120]}
+
+
+def run_collector_nlp_batch(sample_limit: int = 25) -> str:
     """Runs collector NLP pass on ZeroGPU and syncs the resulting snapshot into the live web process."""
     out = _collector_nlp_gpu_worker(sample_limit)
     try:
-        import semantic_index
         from hf_sync import restore_from_hf_dataset
         from security import clear_mem_cache
         restore_from_hf_dataset(role=ROLE)
         clear_mem_cache()
-        semantic_index.prewarm_analytics_cache(async_bg=True)
+        if ROLE != "collector":
+            import semantic_index
+            semantic_index.prewarm_analytics_cache(async_bg=True)
+        else:
+            _notify_analyst_reload()
     except Exception:
         pass
     return out
 
 
-@spaces.GPU(duration=120)
-def _analyst_qwen_gpu_worker(limit: int = 18) -> str:
-    """Space 2 ZeroGPU pass: VRAM-auto-sized Number-Locked Qwen (14B on H200 / 7B on A10G) synthesis."""
+@spaces.GPU(duration=60)
+def _analyst_qwen_gpu_worker(limit: int = 12) -> str:
+    """ZeroGPU pass (60s free-quota-friendly slot): VRAM-auto-sized Number-Locked Qwen synthesis."""
     t0 = time.monotonic()
     from causal_dossier import enhance_top_dossiers_with_qwen
+    from db import init_db
     from hf_sync import backup_to_hf_dataset, merge_collector_vault_into_analyst, restore_from_hf_dataset
     from security import clear_mem_cache
 
-    restore_from_hf_dataset(role=ROLE)
-    merge_res = merge_collector_vault_into_analyst() if ROLE == "analyst" else {"status": "skipped"}
+    # Always restore scorecard first + merge collector vault so Qwen enriches the live scorecard DB
+    restore_from_hf_dataset(role="analyst")
+    init_db(force=True)
+    merge_res = merge_collector_vault_into_analyst()
     res = enhance_top_dossiers_with_qwen(
-        limit=max(1, min(int(limit or 18), 30)),
+        limit=max(1, min(int(limit or 12), 20)),
         device="cuda",
         force_enable=True,
     )
     clear_mem_cache()
-    backup_res = backup_to_hf_dataset(role=ROLE)
+    backup_res = backup_to_hf_dataset(role="analyst")
     return json.dumps({
         "role": ROLE,
         "elapsed_sec": round(time.monotonic() - t0, 2),
@@ -180,16 +261,19 @@ def _analyst_qwen_gpu_worker(limit: int = 18) -> str:
     }, indent=2)
 
 
-def run_analyst_qwen_batch(limit: int = 36) -> str:
-    """Runs Qwen on ZeroGPU and immediately reloads + pre-warms caches in the main web process."""
+def run_analyst_qwen_batch(limit: int = 12) -> str:
+    """Runs Qwen on ZeroGPU and reloads caches in the web process (and notifies Space 2 when run on Collector)."""
     out = _analyst_qwen_gpu_worker(limit)
     try:
-        import semantic_index
         from hf_sync import restore_from_hf_dataset
         from security import clear_mem_cache
         restore_from_hf_dataset(role=ROLE)
         clear_mem_cache()
-        semantic_index.prewarm_analytics_cache(async_bg=True)
+        if ROLE != "collector":
+            import semantic_index
+            semantic_index.prewarm_analytics_cache(async_bg=True)
+        else:
+            _notify_analyst_reload()
     except Exception:
         pass
     return out

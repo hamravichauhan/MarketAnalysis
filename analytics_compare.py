@@ -1166,6 +1166,7 @@ def build_what_if_simulation(
     usd_inr_pct: float = 0.0,
     usd_jpy_pct: float = 0.0,
     copper_pct: float = 0.0,
+    tickers: Optional[List[str]] = None,
     db_path: str = "",
 ) -> Dict[str, Any]:
     """
@@ -1243,12 +1244,33 @@ def build_what_if_simulation(
                 entry["max_abs_corr"] = abs(corr)
             entry["_n_list"].append(int(r["n_obs"]))
 
+        # Optional multi-factor Ridge residual std for realistic 10th-90th percentile shock ranges
+        fm_map: Dict[int, Dict[str, Any]] = {}
+        try:
+            for fr in conn.execute(
+                "SELECT company_id, resid_std_pct, r_squared FROM company_factor_models"
+            ).fetchall():
+                fm_map[int(fr["company_id"])] = {
+                    "resid_std_pct": float(fr["resid_std_pct"] or 1.5),
+                    "r_squared": float(fr["r_squared"] or 0.0),
+                }
+        except Exception:
+            pass
+
         results: List[Dict[str, Any]] = []
-        for entry in by_company.values():
+        for cid, entry in by_company.items():
             nl = entry.pop("_n_list")
             entry["avg_n_obs"] = int(round(sum(nl) / len(nl))) if nl else 0
-            entry["est_move_pct"] = round(max(-35.0, min(35.0, entry["est_move_pct"])), 2)
+            est = round(max(-35.0, min(35.0, entry["est_move_pct"])), 2)
+            entry["est_move_pct"] = est
             entry["max_abs_corr"] = round(entry["max_abs_corr"], 2)
+            # 10th-90th percentile 1-week band (+/- 1.28 * residual_std * sqrt(5) scaled by shock)
+            fm_info = fm_map.get(cid)
+            rstd = fm_info["resid_std_pct"] if fm_info else 1.4
+            band = round(max(0.8, min(12.0, 1.28 * rstd * (1.2 if has_shock else 0.5))), 2)
+            entry["est_low_pct"] = round(est - band, 2)
+            entry["est_high_pct"] = round(est + band, 2)
+            entry["model_r2"] = round(fm_info["r_squared"], 2) if fm_info else None
             an = analog_map.get(entry["ticker"].upper())
             entry["analog_5y"] = {
                 "macro": an["macro_series_key"],
@@ -1258,9 +1280,26 @@ def build_what_if_simulation(
             } if an else None
             results.append(entry)
 
+        if tickers:
+            allowed = {str(t).strip().upper() for t in tickers if str(t).strip()}
+            results = [r for r in results if r["ticker"].upper() in allowed]
+
         results.sort(key=lambda x: x["est_move_pct"], reverse=True)
         beneficiaries = [r for r in results if r["est_move_pct"] > 0][:5]
         pressured = sorted([r for r in results if r["est_move_pct"] < 0], key=lambda x: x["est_move_pct"])[:5]
+
+        watchlist_summary = None
+        if tickers and results:
+            avg_est = round(sum(r["est_move_pct"] for r in results) / len(results), 2)
+            avg_low = round(sum(r["est_low_pct"] for r in results) / len(results), 2)
+            avg_high = round(sum(r["est_high_pct"] for r in results) / len(results), 2)
+            watchlist_summary = {
+                "count": len(results),
+                "avg_est_move_pct": avg_est,
+                "est_low_pct": avg_low,
+                "est_high_pct": avg_high,
+                "tickers": [r["ticker"] for r in results],
+            }
 
         # Diverging bar chart: Top 5 Beneficiaries + Top 5 Pressured
         chart_rows = beneficiaries + list(reversed(pressured))
@@ -1288,6 +1327,7 @@ def build_what_if_simulation(
             "has_shock": has_shock,
             "beneficiaries": beneficiaries,
             "pressured": pressured,
+            "watchlist_summary": watchlist_summary,
             "chart": chart_spec,
         }
     finally:

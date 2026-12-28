@@ -913,6 +913,94 @@ def init_db(db_path: str = "", *, force: bool = False) -> str:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_proof_ledger_date ON daily_accuracy_proof_ledger(proof_date DESC);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_trust_hist_date ON source_trust_history(as_of_date DESC, trust_score DESC);")
 
+        # Phase 6: Deep Quantitative Decomposition, Cross-Timezone Lead-Lag, Regime Bootstrap & Sentiment Drift
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS company_factor_models (
+            company_id              INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+            ticker                  TEXT NOT NULL,
+            as_of_date              TEXT NOT NULL,
+            window_days             INTEGER NOT NULL DEFAULT 252,
+            alpha                   REAL NOT NULL DEFAULT 0.0,
+            beta_index              REAL NOT NULL DEFAULT 0.0,
+            beta_brent              REAL NOT NULL DEFAULT 0.0,
+            beta_us10y              REAL NOT NULL DEFAULT 0.0,
+            beta_fx                 REAL NOT NULL DEFAULT 0.0,
+            fx_series_key           TEXT NOT NULL DEFAULT 'DXY',
+            beta_copper             REAL NOT NULL DEFAULT 0.0,
+            r_squared               REAL NOT NULL DEFAULT 0.0,
+            resid_std_pct           REAL NOT NULL DEFAULT 0.0,
+            latest_total_1d_pct     REAL,
+            latest_market_1d_pct    REAL,
+            latest_macro_1d_pct     REAL,
+            latest_news_resid_1d_pct REAL,
+            resid_zscore            REAL,
+            n_obs                   INTEGER NOT NULL DEFAULT 0,
+            computed_at             TEXT NOT NULL
+        );
+        """)
+
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS cross_timezone_lead_lag (
+            pair_key                TEXT PRIMARY KEY,
+            leader_ticker           TEXT NOT NULL,
+            follower_ticker         TEXT NOT NULL,
+            leader_hub              TEXT NOT NULL,
+            follower_hub            TEXT NOT NULL,
+            relation_type           TEXT NOT NULL,
+            trigger_dir             TEXT NOT NULL,
+            n_events                INTEGER NOT NULL DEFAULT 0,
+            avg_next_excess_pct     REAL,
+            median_next_excess_pct  REAL,
+            hit_rate_pct            REAL,
+            p_value                 REAL,
+            corr_30d                REAL,
+            corr_252d               REAL,
+            corr_delta              REAL,
+            is_decoupled            INTEGER NOT NULL DEFAULT 0,
+            computed_at             TEXT NOT NULL
+        );
+        """)
+
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS regime_bootstrap_stats (
+            company_id              INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+            ticker                  TEXT NOT NULL,
+            regime_key              TEXT NOT NULL,
+            n_days                  INTEGER NOT NULL DEFAULT 0,
+            p05_5d                  REAL,
+            p10_5d                  REAL,
+            p50_5d                  REAL,
+            p90_5d                  REAL,
+            p05_20d                 REAL,
+            p50_20d                 REAL,
+            p90_20d                 REAL,
+            computed_at             TEXT NOT NULL,
+            PRIMARY KEY (company_id, regime_key)
+        );
+        """)
+
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS sentiment_momentum_daily (
+            entity_type             TEXT NOT NULL,
+            entity_key              TEXT NOT NULL,
+            as_of_date              TEXT NOT NULL,
+            tone_7d                 REAL NOT NULL DEFAULT 0.0,
+            tone_30d                REAL NOT NULL DEFAULT 0.0,
+            tone_delta              REAL NOT NULL DEFAULT 0.0,
+            n_7d                    INTEGER NOT NULL DEFAULT 0,
+            n_30d                   INTEGER NOT NULL DEFAULT 0,
+            inflection_label        TEXT NOT NULL DEFAULT 'STEADY',
+            engine                  TEXT NOT NULL DEFAULT 'deterministic',
+            computed_at             TEXT NOT NULL,
+            PRIMARY KEY (entity_type, entity_key)
+        );
+        """)
+
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_factor_resid_z ON company_factor_models(resid_zscore);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lead_lag_sig ON cross_timezone_lead_lag(p_value, n_events DESC);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lead_lag_decouple ON cross_timezone_lead_lag(is_decoupled, corr_delta);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_sent_mom_delta ON sentiment_momentum_daily(entity_type, tone_delta);")
+
         cur.execute("CREATE INDEX IF NOT EXISTS idx_eod_attr_date ON eod_move_attributions(move_date DESC, attribution_status);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_src_reg_stage ON source_registry(lifecycle_stage, sector);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_src_logs_name ON source_fetch_logs(source_name, checked_at DESC);")
@@ -926,6 +1014,8 @@ def init_db(db_path: str = "", *, force: bool = False) -> str:
 
         _ensure_col("event_clusters", "novelty_score", "INTEGER NOT NULL DEFAULT 100")
         _ensure_col("event_clusters", "novelty_tier", "TEXT NOT NULL DEFAULT 'FIRST_SHOCK'")
+        _ensure_col("event_clusters", "finbert_label", "TEXT NOT NULL DEFAULT ''")
+        _ensure_col("event_clusters", "finbert_score", "REAL")
         _ensure_col("market_prices_daily", "sma_200", "REAL")
         _ensure_col("market_prices_daily", "dist_200d_pct", "REAL")
         _ensure_col("market_prices_daily", "pct_from_52w_high", "REAL")

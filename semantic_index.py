@@ -136,6 +136,12 @@ class _InMemorySemanticIndex:
                     self._event_dense = ev_dense  # type: ignore[assignment]
                     self._company_dense = co_dense
                     self._engine = f"hybrid_{local_models.model_ram_budget_report()['embed_model']}"
+            # Immediately warm the cross-encoder reranker on Analyst Space so even the first search is fast
+            if local_models.keep_nlp_warm_enabled() and local_models.get_space_role() == "analyst":
+                try:
+                    local_models.rerank_pairs("semiconductor export curbs", ["US tightens chip export licensing"])
+                except Exception:
+                    pass
         except Exception:
             pass
         finally:
@@ -384,6 +390,25 @@ def hybrid_search(
         seen_ev.add(eid)
         merged_events.append(ev)
 
+    # Cross-encoder rerank top merged events when warm BGE-Reranker is loaded (non-blocking in TESTING=1)
+    if len(merged_events) >= 3 and not _cfg.is_testing_mode() and local_models.local_models_enabled():
+        try:
+            top_k = merged_events[: min(16, len(merged_events))]
+            cand_texts = [f"{e.get('title', '')}. {str(e.get('summary') or '')[:180]}" for e in top_k]
+            rr_scores = local_models.rerank_pairs(query, cand_texts)
+            if len(rr_scores) == len(top_k):
+                ranked = sorted(
+                    zip(rr_scores, top_k),
+                    key=lambda pair: (
+                        1 if pair[1].get("match_type") == "exact" else 0,
+                        pair[0],
+                    ),
+                    reverse=True,
+                )
+                merged_events = [item for _sc, item in ranked] + merged_events[len(top_k):]
+        except Exception:
+            pass
+
     merged_cos: List[Dict[str, Any]] = []
     seen_tk = set()
     for co in exact_companies:
@@ -540,7 +565,9 @@ def prewarm_analytics_cache(*, db_path: str = "", async_bg: bool = False) -> Dic
                 build_sector_country_scoreboard,
                 build_sector_replay_frames,
                 build_source_leaderboard,
+                get_company_sparklines,
             )
+            from quant_engine import build_quant_lab_overview
             from security import mem_cached
 
             mem_cached("sectors_board", 120.0, lambda: build_sector_country_scoreboard(db_path=db_path))
@@ -551,6 +578,20 @@ def prewarm_analytics_cache(*, db_path: str = "", async_bg: bool = False) -> Dic
             warmed.append("heatmap:1m:price")
             mem_cached("sector_replay:1", 300.0, lambda: build_sector_replay_frames(years=1, db_path=db_path))
             warmed.append("sector_replay:1")
+            mem_cached("company_sparks_20", 120.0, lambda: get_company_sparklines(points=20, db_path=db_path))
+            warmed.append("company_sparks_20")
+            mem_cached("quant_lab_overview", 120.0, lambda: build_quant_lab_overview(db_path=db_path))
+            warmed.append("quant_lab_overview")
+
+            # Warm always-on CPU NLP models in background (zero GPU quota) on high-RAM Spaces
+            if local_models.keep_nlp_warm_enabled():
+                role = local_models.get_space_role()
+                if role == "collector":
+                    local_models.analyze_financial_tone("Quarterly revenue beats expectations amid strong demand.")
+                    warmed.append("finbert_warm")
+                elif role == "analyst":
+                    local_models.rerank_pairs("semiconductor export curbs", ["US tightens chip export licensing"])
+                    warmed.append("bge_reranker_warm")
         except Exception:
             pass
         return {

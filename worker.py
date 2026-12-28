@@ -28,6 +28,7 @@ from db import init_db, utc_now_iso
 from harvester import harvest_all_sources
 from hf_sync import backup_to_hf_dataset, merge_collector_vault_into_analyst, restore_from_hf_dataset
 from historical_analogs import compute_5y_macro_shock_base_rates
+from quant_engine import run_full_quant_and_sentiment_cycle
 from impact import score_all_active_events
 from local_models import get_space_role
 from proof_ledger import record_daily_accuracy_proof
@@ -134,6 +135,7 @@ def run_governance_and_analogs_cycle(*, db_path: str = "", verify_scout_live: bo
     trust_res = compute_source_trust_scores(db_path=db_path)
     scout_res = run_gap_and_sector_scout(db_path=db_path, verify_candidates_live=verify_scout_live)
     analog_res = compute_5y_macro_shock_base_rates(db_path=db_path)
+    quant_res = run_full_quant_and_sentiment_cycle(db_path=db_path)
     proof_res = record_daily_accuracy_proof(db_path=db_path)
 
     return {
@@ -144,6 +146,7 @@ def run_governance_and_analogs_cycle(*, db_path: str = "", verify_scout_live: bo
         "source_trust": trust_res,
         "gap_scout": scout_res,
         "historical_5y_base_rates": analog_res,
+        "quant_and_sentiment": quant_res,
         "daily_accuracy_proof": proof_res,
     }
 

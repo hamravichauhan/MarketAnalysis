@@ -18,6 +18,7 @@ MIGRATION_003_ID = "003_tier_c_causal_and_scorecard"
 MIGRATION_004_ID = "004_phase4a_15sectors_and_scientific_upgrades"
 MIGRATION_005_ID = "005_phase4b_governance_backtracking_analogs"
 MIGRATION_006_ID = "006_phase4e_daily_accuracy_proof_ledger"
+MIGRATION_007_ID = "007_phase6_quant_decomposition_lead_lag_bootstrap_sentiment"
 
 
 def _connect(db_path: str) -> sqlite3.Connection:
@@ -444,5 +445,65 @@ def down_006(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
     return {
         "status": "reverted",
         "version": MIGRATION_006_ID,
+        "backup_path": backup_path,
+    }
+
+
+def up_007(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Records & ensures Phase 6 Deep Quant & Neural Sentiment tables."""
+    import db as _db
+
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="up_007") if create_backup else ""
+    _db.init_db(target, force=True)
+    conn = _connect(target)
+    try:
+        _ensure_migrations_table(conn)
+        already = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = ? LIMIT 1",
+            (MIGRATION_007_ID,),
+        ).fetchone()
+        if not already:
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at, notes) VALUES (?, ?, ?)",
+                (
+                    MIGRATION_007_ID,
+                    datetime.now(timezone.utc).isoformat(),
+                    "Phase 6: company_factor_models, cross_timezone_lead_lag, regime_bootstrap_stats, sentiment_momentum_daily",
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "applied" if not already else "already_applied",
+        "version": MIGRATION_007_ID,
+        "backup_path": backup_path,
+    }
+
+
+def down_007(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Reverts Phase 6 Deep Quant tables cleanly with verified backup and PRAGMA integrity_check."""
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="down_007") if create_backup else ""
+    conn = _connect(target)
+    try:
+        for tbl in (
+            "company_factor_models",
+            "cross_timezone_lead_lag",
+            "regime_bootstrap_stats",
+            "sentiment_momentum_daily",
+        ):
+            conn.execute(f"DROP TABLE IF EXISTS {tbl};")
+        conn.execute("DELETE FROM schema_migrations WHERE version = ?", (MIGRATION_007_ID,))
+        res = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            raise RuntimeError(f"Post-down_007 integrity check failed: {res}")
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "reverted",
+        "version": MIGRATION_007_ID,
         "backup_path": backup_path,
     }

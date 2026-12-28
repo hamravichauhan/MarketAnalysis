@@ -325,7 +325,11 @@ def match_events_and_filings(
                 (max_filings,),
             ).fetchall()
         ]
+        from connectors.india_filings import is_boilerplate_filing
+
         for fl in filings:
+            if is_boilerplate_filing(str(fl.get("title") or ""), str(fl.get("summary") or "")):
+                continue
             fid = int(fl["id"])
             cid = int(fl["company_id"])
             cat = str(fl["event_category"])

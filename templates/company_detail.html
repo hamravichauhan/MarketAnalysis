@@ -350,6 +350,71 @@
     </section>
     {% endif %}
 
+    <!-- MULTI-FACTOR MOVE BREAKDOWN & REGIME STRESS RANGES (PHASE 6 QUANT) -->
+    {% if quant_profile and quant_profile.factor_model %}
+    {% set fm = quant_profile.factor_model %}
+    <section id="sec-quant-decomp" aria-label="What drove the latest move">
+      <div class="section-label">
+        <span>What drove the latest move</span>
+        <span class="tip-icon" tabindex="0" data-tip="Separates the latest daily return into broad market beta, macro drivers (oil, 10Y yield, FX, copper), and the pure company-specific news move.">?</span>
+      </div>
+      <div class="co-kv">
+        <div>
+          <div class="co-kv-val {{ 'up' if (fm.latest_market_1d_pct or 0) >= 0 else 'down' }}">{{ "%+.2f%%"|format(fm.latest_market_1d_pct) if fm.latest_market_1d_pct is not none else "—" }}</div>
+          <div class="co-kv-lbl">Local market beta</div>
+        </div>
+        <div>
+          <div class="co-kv-val {{ 'up' if (fm.latest_macro_1d_pct or 0) >= 0 else 'down' }}">{{ "%+.2f%%"|format(fm.latest_macro_1d_pct) if fm.latest_macro_1d_pct is not none else "—" }}</div>
+          <div class="co-kv-lbl">Macro (oil/rates/FX)</div>
+        </div>
+        <div>
+          <div class="co-kv-val {{ 'up' if (fm.latest_news_resid_1d_pct or 0) >= 0 else 'down' }}">{{ "%+.2f%%"|format(fm.latest_news_resid_1d_pct) if fm.latest_news_resid_1d_pct is not none else "—" }}</div>
+          <div class="co-kv-lbl">Pure company news (&epsilon;)</div>
+        </div>
+        <div>
+          <div class="co-kv-val">{{ "%.0f%%"|format((fm.r_squared or 0) * 100) }}</div>
+          <div class="co-kv-lbl">Explained by macro (N={{ fm.n_obs }}d)</div>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if quant_profile and quant_profile.regimes %}
+    <section id="sec-regime-ranges" aria-label="Calm vs high-fear return ranges">
+      <div class="section-label">
+        <span>Calm vs. high-fear range (5Y)</span>
+        <span class="muted" style="font-size:11.5px; text-transform:none; letter-spacing:0;">VIX now {{ quant_profile.vix_now }}</span>
+      </div>
+      <div>
+        {% for rkey, rlabel in [('CALM_VIX', 'Calm market (VIX < 18)'), ('ELEVATED_VIX', 'High-fear market (VIX >= 18)')] %}
+        {% set rg = quant_profile.regimes.get(rkey) %}
+        {% if rg %}
+        <div style="padding:9px 0; border-bottom:1px solid var(--line); font-size:13px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong>{{ rlabel }}</strong>
+            {% if quant_profile.active_regime == rkey %}
+            <span class="dir-pill neutral" style="font-size:11px;">Active now</span>
+            {% endif %}
+          </div>
+          <div class="muted" style="font-size:12px; margin-top:3px;">
+            1W typical range: <strong>{{ "%+.1f%%"|format(rg.p10_5d) }} to {{ "%+.1f%%"|format(rg.p90_5d) }}</strong>
+            &middot; Worst 5%: <span class="down">{{ "%+.1f%%"|format(rg.p05_5d) }}</span>
+            &middot; N={{ rg.n_days }}d
+          </div>
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+      {% if quant_profile.sentiment %}
+      {% set sm = quant_profile.sentiment %}
+      <p class="muted" style="font-size:12px; margin:8px 0 0;">
+        News tone drift (7D vs. 30D): <strong>{{ "%+.2f"|format(sm.tone_7d) }}</strong> vs {{ "%+.2f"|format(sm.tone_30d) }}
+        ({{ 'turning positive' if sm.inflection_label == 'TURNING_POSITIVE' else ('turning negative' if sm.inflection_label == 'TURNING_NEGATIVE' else 'steady') }}, N={{ sm.n_7d }}/{{ sm.n_30d }}).
+      </p>
+      {% endif %}
+    </section>
+    {% endif %}
+
     <!-- SUPPLY CHAIN & CONNECTED COMPANIES -->
     <section id="sec-supply" aria-label="Supply Chain and Connected Companies">
       <div class="section-label">

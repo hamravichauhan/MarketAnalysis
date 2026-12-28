@@ -27,17 +27,53 @@ _NSE_HEADERS = {
     "Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements",
 }
 
+_BOILERPLATE_FILING_RE = re.compile(
+    r"\b("
+    r"trading\s+window|"
+    r"closure\s+of\s+trading|"
+    r"loss\s+of\s+share\s+certificate|"
+    r"duplicate\s+share\s+certificate|"
+    r"newspaper\s+(?:publication|advertisement|clipping)|"
+    r"intimation\s+of\s+(?:schedule\s+of\s+)?analyst|"
+    r"analyst\s*/?\s*institutional\s+investor\s+meet|"
+    r"investor\s+presentation\s+intimation|"
+    r"compliance\s+certificate|"
+    r"reconciliation\s+of\s+share\s+capital|"
+    r"statement\s+of\s+investor\s+complaints|"
+    r"regulation\s+74\s*\(?\s*5\s*\)?|"
+    r"dematerialisation\s+of\s+shares|"
+    r"book\s+closure|"
+    r"postal\s+ballot\s+notice|"
+    r"e-?voting\s+results|"
+    r"audio\s+recording\s+of\s+earnings|"
+    r"transcript\s+of\s+earnings\s+call|"
+    r"change\s+in\s+(?:rta|registrar\s+and\s+transfer\s+agent)|"
+    r"esop\s+allotment|"
+    r"allotment\s+of\s+equity\s+shares\s+under\s+esop"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def is_boilerplate_filing(title: str, summary: str = "") -> bool:
+    """Returns True for routine administrative/compliance filings (e.g. Trading Window closure)."""
+    blob = f"{title or ''} {summary or ''}"
+    return bool(_BOILERPLATE_FILING_RE.search(blob))
+
+
 _NSE_CATEGORY_RULES: Tuple[Tuple[str, re.Pattern], ...] = (
     ("EARNINGS", re.compile(r"\b(financial\s+results?|quarterly\s+results?|board\s+meeting|earnings|outcome\s+of\s+board\s+meeting)\b", re.IGNORECASE)),
     ("ORDER_WIN", re.compile(r"\b(order\s+win|award\s+of\s+order|bagging|contract\s+award|letter\s+of\s+award|new\s+order|mo[uU]\s+signed|deal\s+win)\b", re.IGNORECASE)),
     ("MA", re.compile(r"\b(acquisition|merger|demerger|joint\s+venture|scheme\s+of\s+arrangement|stake\s+sale|divestment)\b", re.IGNORECASE)),
     ("CAPEX", re.compile(r"\b(capacity\s+expansion|commissioning|capex|new\s+plant|facility|fund\s+raising|qip|ncd)\b", re.IGNORECASE)),
-    ("REGULATORY", re.compile(r"\b(usfda|fda|sebi|penalty|tax\s+order|gst\s+demand|show\s+cause|inspection|litigation|rbi)\b", re.IGNORECASE)),
+    ("REGULATORY", re.compile(r"\b(usfda|fda|penalty|tax\s+order|gst\s+demand|show\s+cause|inspection|litigation|rbi\s+order|sebi\s+(?:order|penalty|adjudication|ban|notice))\b", re.IGNORECASE)),
     ("EXEC_CHANGE", re.compile(r"\b(appointment|resignation|cessation|key\s+managerial|cfo|ceo|managing\s+director)\b", re.IGNORECASE)),
 )
 
 
 def classify_nse_announcement(desc: str, attch_text: str = "") -> str:
+    if is_boilerplate_filing(desc, attch_text):
+        return "GENERAL"
     blob = f"{desc or ''} {attch_text or ''}"
     for cat, rx in _NSE_CATEGORY_RULES:
         if rx.search(blob):

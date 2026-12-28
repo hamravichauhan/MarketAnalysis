@@ -143,12 +143,24 @@ def parse_sec_submissions(
         elif form == "4":
             cat = "GENERAL"
             title = f"{ticker} Insider Statement of Ownership (Form 4) — {fdate}"
-            if raw_doc_name.lower().endswith(".xml") and len(form4_refs) < 6:
-                form4_refs.append({
-                    "xml_url": doc_url,
-                    "filing_date": fdate,
-                    "accession": acc,
-                })
+            if raw_doc_name.lower().endswith(".xml") and len(form4_refs) < 12:
+                # Keep the 3 most recent Form 4s, plus up to 9 spaced >=14d apart across 180d
+                # so Event-Study CAR curves have real +1D/+1W/+1M historical insider trades.
+                should_add = len(form4_refs) < 3
+                if not should_add and form4_refs:
+                    try:
+                        prev_dt = datetime.strptime(form4_refs[-1]["filing_date"], "%Y-%m-%d")
+                        cur_dt = datetime.strptime(fdate, "%Y-%m-%d")
+                        if abs((prev_dt - cur_dt).days) >= 14:
+                            should_add = True
+                    except ValueError:
+                        should_add = False
+                if should_add:
+                    form4_refs.append({
+                        "xml_url": doc_url,
+                        "filing_date": fdate,
+                        "accession": acc,
+                    })
         else:
             continue
 
@@ -166,7 +178,7 @@ def parse_sec_submissions(
             "source_url": doc_url,
             "raw_meta": {"accession": acc, "cik": cik_int, "form": form},
         })
-        if len(filings) >= max_filings:
+        if len(filings) >= max_filings and len(form4_refs) >= 10:
             break
 
     return filings, form4_refs, earnings_dates
@@ -437,9 +449,9 @@ def ingest_sec_edgar_for_watchlist(
 
         form4_txs: List[Dict[str, Any]] = []
         if fetch_form4_xml:
-            for ref in form4_refs[:4]:
+            for ref in form4_refs[:10]:
                 xml_txt = fetch_text_cached(f"sec_f4_{ref['accession']}", ref["xml_url"], ttl_minutes=1440, timeout=10, db_path=db_path)
-                time.sleep(0.12)
+                time.sleep(0.11)
                 if xml_txt:
                     form4_txs.extend(parse_form4_xml(xml_txt, source_url=ref["xml_url"]))
 

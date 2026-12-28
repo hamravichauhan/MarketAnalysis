@@ -475,8 +475,10 @@ def enhance_top_dossiers_with_qwen(
     now_iso = utc_now_iso()
     conn = get_db_connection(db_path)
     try:
+        from connectors.india_filings import is_boilerplate_filing
+
         where_mode = "1=1" if force else "d.synthesis_mode != 'llm_verified'"
-        rows = [
+        raw_rows = [
             dict(r)
             for r in conn.execute(
                 f"""
@@ -488,12 +490,19 @@ def enhance_top_dossiers_with_qwen(
                 JOIN company_exposures e ON e.company_id = c.id
                 JOIN event_company_links l ON l.id = d.link_id
                 WHERE {where_mode}
-                ORDER BY d.confluence_score DESC, l.match_confidence DESC, d.id DESC
+                  AND LOWER(d.headline) NOT LIKE '%trading window%'
+                  AND LOWER(d.headline) NOT LIKE '%loss of share certificate%'
+                  AND LOWER(d.headline) NOT LIKE '%newspaper publication%'
+                  AND LOWER(d.headline) NOT LIKE '%analyst%meet%'
+                  AND LOWER(d.headline) NOT LIKE '%compliance certificate%'
+                ORDER BY CASE WHEN d.event_cluster_id IS NOT NULL THEN 0 ELSE 1 END ASC,
+                         d.confluence_score DESC, l.match_confidence DESC, d.id DESC
                 LIMIT ?
                 """,
-                (max(1, min(int(limit), 60)),),
+                (max(1, min(int(limit) * 3, 120)),),
             ).fetchall()
         ]
+        rows = [r for r in raw_rows if not is_boilerplate_filing(str(r.get("headline") or ""))][:max(1, min(int(limit), 60))]
         if not rows:
             return {"processed": 0, "upgraded": 0, "samples": []}
 

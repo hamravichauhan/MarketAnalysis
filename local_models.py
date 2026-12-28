@@ -342,12 +342,13 @@ def analyze_financial_tone(text: str, *, force_enable: bool = False) -> Dict[str
             if _FINBERT_PIPE is None:
                 from transformers import pipeline  # type: ignore[import-not-found]
                 dev = -1
-                try:
-                    import torch  # type: ignore[import-not-found]
-                    if torch.cuda.is_available():
-                        dev = 0
-                except Exception:
-                    pass
+                if not keep_nlp_warm_enabled():
+                    try:
+                        import torch  # type: ignore[import-not-found]
+                        if torch.cuda.is_available():
+                            dev = 0
+                    except Exception:
+                        pass
                 _FINBERT_PIPE = pipeline("sentiment-analysis", model="ProsusAI/finbert", device=dev, truncation=True, max_length=512)
             res = _FINBERT_PIPE(clean)[0]
             return {

@@ -1,0 +1,323 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Quant Lab — Deep Calculations — Causal Lab{% endblock %}
+{% block content %}
+
+<section class="today-head">
+  <h1>Quant lab</h1>
+  <p class="today-answer">
+    Multi-factor move decomposition (market vs. macro vs. pure company news), 5-year cross-timezone spillovers, pair decoupling alerts, event-study drift curves, and 7-day vs. 30-day news tone shifts.
+    <span class="muted">Historical statistical context &mdash; strictly separate from the live forward track record.</span>
+  </p>
+  {% if quant.takeaways %}
+  <div class="card" style="margin-top:14px; margin-bottom:14px; padding:14px 16px;">
+    <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--accent); margin-bottom:6px;">Key takeaways from today's numbers</div>
+    <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px; font-size:13.5px; line-height:1.45;">
+      {% for t in quant.takeaways %}
+      <li>{{ t }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  <div class="tag-row" style="margin-top:8px;" id="quantHubFilter">
+    <span class="muted" style="font-size:12px; font-weight:600;">Region filter:</span>
+    <button type="button" class="chip active js-qhub" data-hub="">All regions</button>
+    <button type="button" class="chip js-qhub" data-hub="US">US</button>
+    <button type="button" class="chip js-qhub" data-hub="INDIA">India</button>
+    <button type="button" class="chip js-qhub" data-hub="EUROPE">Europe / UK</button>
+    <button type="button" class="chip js-qhub" data-hub="JAPAN_TW_KR">Japan / TW / KR</button>
+    <button type="button" class="chip js-qhub" data-hub="CHINA_HK">China / HK</button>
+  </div>
+</section>
+
+<!-- 1. PURE COMPANY NEWS SHOCKS (MULTI-FACTOR DECOMPOSITION) -->
+<div class="section-label">
+  <span>Biggest pure company-news moves (multi-factor decomposition)</span>
+  <span class="tip-icon" tabindex="0" data-tip="Each stock's latest daily move is separated into local market beta, macro factors (oil, 10Y yield, FX, copper), and the pure company-specific news residual.">?</span>
+</div>
+
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th data-sortable>Company</th>
+        <th class="num" data-sortable>Total 1D</th>
+        <th class="num" data-sortable>Market part</th>
+        <th class="num" data-sortable>Macro part</th>
+        <th class="num" data-sortable>Pure news (&epsilon;)</th>
+        <th class="num" data-sortable>News z-score</th>
+        <th class="num" data-sortable>R&sup2; (N)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in quant.news_shocks %}
+      <tr class="js-qrow" data-hub="{{ r.hub }}">
+        <td data-sort="{{ r.ticker }}">
+          <a href="/companies/{{ r.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ r.ticker }}</a>
+          <div class="muted" style="font-size:11.5px;">{{ r.company_name }} &middot; {{ r.hub | human_hub }}</div>
+        </td>
+        <td class="num {% if r.latest_total_1d_pct is not none and r.latest_total_1d_pct >= 0 %}pos{% else %}neg{% endif %}" data-sort="{{ r.latest_total_1d_pct or 0 }}">
+          {{ "%+.2f%%"|format(r.latest_total_1d_pct) if r.latest_total_1d_pct is not none else "—" }}
+        </td>
+        <td class="num muted" data-sort="{{ r.latest_market_1d_pct or 0 }}">
+          {{ "%+.2f%%"|format(r.latest_market_1d_pct) if r.latest_market_1d_pct is not none else "—" }}
+        </td>
+        <td class="num muted" data-sort="{{ r.latest_macro_1d_pct or 0 }}">
+          {{ "%+.2f%%"|format(r.latest_macro_1d_pct) if r.latest_macro_1d_pct is not none else "—" }}
+        </td>
+        <td class="num" data-sort="{{ r.latest_news_resid_1d_pct or 0 }}">
+          {% if r.latest_news_resid_1d_pct is not none %}
+          <span class="dir-pill {{ 'up' if r.latest_news_resid_1d_pct >= 0 else 'down' }}" style="font-size:11.5px;">
+            {{ '▲' if r.latest_news_resid_1d_pct >= 0 else '▼' }} {{ "%+.2f%%"|format(r.latest_news_resid_1d_pct) }}
+          </span>
+          {% else %}—{% endif %}
+        </td>
+        <td class="num" data-sort="{{ r.resid_zscore | abs if r.resid_zscore is not none else 0 }}">
+          <span class="dir-pill {% if r.resid_zscore is not none and r.resid_zscore|abs >= 2.0 %}mixed{% else %}neutral{% endif %}" style="font-size:11.5px;">
+            {{ "%+.1fx"|format(r.resid_zscore) if r.resid_zscore is not none else "—" }}
+          </span>
+        </td>
+        <td class="num muted" style="font-size:12px;">{{ "%.0f%%"|format((r.r_squared or 0) * 100) }} (N={{ r.n_obs }})</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">Multi-factor models are building on the next refresh cycle.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- 2. CROSS-TIMEZONE LEAD-LAG SPILLOVERS + PAIR DECOUPLING -->
+<div class="grid-equal-2" style="margin-top:24px;">
+  <div>
+    <div class="section-label" style="margin-top:0;">
+      <span>Cross-timezone spillovers (US close &rarr; next session, 5Y)</span>
+      <span class="tip-icon" tabindex="0" data-tip="When a US bellwether moves >1.5x its normal daily swing, how much did its connected Asia/India/Europe peer beat or lag its local index on the next trading day?">?</span>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table compact-table">
+        <thead>
+          <tr>
+            <th data-sortable>Leader &rarr; Follower</th>
+            <th data-sortable>Move</th>
+            <th class="num" data-sortable>Next-day median</th>
+            <th class="num" data-sortable>Match % (N)</th>
+            <th class="num" data-sortable>p-val</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in quant.lead_lag[:16] %}
+          <tr class="js-qrow" data-hub="{{ p.follower_hub }}">
+            <td data-sort="{{ p.leader_ticker }}">
+              <a href="/companies/{{ p.leader_ticker }}" class="mono" style="font-weight:700;">{{ p.leader_ticker }}</a>
+              <span class="muted">&rarr;</span>
+              <a href="/companies/{{ p.follower_ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ p.follower_ticker }}</a>
+              <div class="muted" style="font-size:11px;">{{ p.relation_type.replace('_', ' ') | title }} &middot; {{ p.follower_hub | human_hub }}</div>
+            </td>
+            <td>
+              <span class="dir-pill {{ 'up' if p.trigger_dir == 'UP' else 'down' }}" style="font-size:11px;">
+                {{ '▲ Surge' if p.trigger_dir == 'UP' else '▼ Drop' }}
+              </span>
+            </td>
+            <td class="num" data-sort="{{ p.median_next_excess_pct or 0 }}">
+              {% if p.median_next_excess_pct is not none %}
+              <span class="{{ 'up' if p.median_next_excess_pct >= 0 else 'down' }}" style="font-weight:600;">
+                {{ "%+.2f%%"|format(p.median_next_excess_pct) }}
+              </span>
+              {% else %}—{% endif %}
+            </td>
+            <td class="num" data-sort="{{ p.hit_rate_pct or 0 }}">
+              {{ "%.0f%%"|format(p.hit_rate_pct) if p.hit_rate_pct is not none else "—" }}
+              <span class="muted">(N={{ p.n_events }})</span>
+            </td>
+            <td class="num muted" data-sort="{{ p.p_value if p.p_value is not none else 1 }}">
+              {{ "%.3f"|format(p.p_value) if p.p_value is not none else "—" }}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="muted">No statistically significant cross-timezone spillovers yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div>
+    <div class="section-label" style="margin-top:0;">
+      <span>Pair decoupling alerts (30D vs. 1Y correlation break)</span>
+      <span class="tip-icon" tabindex="0" data-tip="Flags tightly linked supply-chain or peer pairs whose recent 30-day correlation dropped sharply away from their 1-year normal relationship.">?</span>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table compact-table">
+        <thead>
+          <tr>
+            <th>Connected pair</th>
+            <th class="num" data-sortable>1Y normal r</th>
+            <th class="num" data-sortable>Last 30D r</th>
+            <th class="num" data-sortable>Shift (&Delta;r)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in quant.decoupled %}
+          <tr>
+            <td>
+              <a href="/companies/{{ d.leader_ticker }}" class="mono" style="font-weight:700;">{{ d.leader_ticker }}</a>
+              <span class="muted">&harr;</span>
+              <a href="/companies/{{ d.follower_ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ d.follower_ticker }}</a>
+              <div class="muted" style="font-size:11px;">{{ d.relation_type.replace('_', ' ') | title }}</div>
+            </td>
+            <td class="num">{{ "%+.2f"|format(d.corr_252d) if d.corr_252d is not none else "—" }}</td>
+            <td class="num">{{ "%+.2f"|format(d.corr_30d) if d.corr_30d is not none else "—" }}</td>
+            <td class="num">
+              <span class="dir-pill mixed" style="font-size:11px;">{{ "%+.2f"|format(d.corr_delta) if d.corr_delta is not none else "—" }}</span>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="muted">All tracked cross-hub pairs are moving in line with their 1-year correlations right now.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- 3. EVENT-STUDY ABNORMAL RETURN (CAR) CURVES -->
+<div class="section-label" style="margin-top:24px;">
+  <span>Event-study drift curves (pre-event leakage vs. post-event follow-through)</span>
+</div>
+
+<div class="grid-equal-2">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Cumulative abnormal return vs. benchmark (%)</span></div>
+    <div class="chart-box js-echart" data-chart='{{ quant.car.chart | tojson }}'></div>
+    <p class="chart-caption">Shows whether each catalyst type typically moves before the filing date (leakage) or drifts over the following 1–4 weeks.</p>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Catalyst breakdown (verified historical filings &amp; trades)</span></div>
+    <div class="table-wrap" style="margin-bottom:0; box-shadow:none;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr>
+            <th>Catalyst</th>
+            <th class="num">N</th>
+            <th class="num">Pre-5D</th>
+            <th class="num">+1D</th>
+            <th class="num">+1W</th>
+            <th class="num">+1M</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for st in quant.car.studies %}
+          <tr>
+            <td><strong>{{ st.label }}</strong></td>
+            <td class="num">{{ st.n_events }}</td>
+            <td class="num {{ 'pos' if st.car_pre_5d >= 0 else 'neg' }}">{{ "%+.2f%%"|format(st.car_pre_5d) }}</td>
+            <td class="num {{ 'pos' if (st.car_post_1d or 0) >= 0 else 'neg' }}">{{ "%+.2f%%"|format(st.car_post_1d) if st.car_post_1d is not none else "—" }}</td>
+            <td class="num {{ 'pos' if (st.car_post_5d or 0) >= 0 else 'neg' }}">{{ "%+.2f%%"|format(st.car_post_5d) if st.car_post_5d is not none else "—" }}</td>
+            <td class="num {{ 'pos' if (st.car_post_20d or 0) >= 0 else 'neg' }}">{{ "%+.2f%%"|format(st.car_post_20d) if st.car_post_20d is not none else "—" }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="muted">Collecting official filings and insider trades for event-study curves.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- 4. NEURAL SENTIMENT MOMENTUM (7D VS 30D TONE DRIFT) -->
+<div class="section-label" style="margin-top:26px;">
+  <span>News tone momentum (7-day vs. 30-day financial sentiment shift)</span>
+</div>
+
+<div class="grid-equal-2">
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Industries shifting tone fastest</span></div>
+    <div class="table-wrap" style="margin-bottom:0; box-shadow:none;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr>
+            <th>Industry</th>
+            <th class="num">7D tone</th>
+            <th class="num">30D avg</th>
+            <th class="num">Shift</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in quant.sector_sentiment %}
+          <tr>
+            <td><strong>{{ s.entity_key }}</strong> <span class="muted" style="font-size:11px;">(N={{ s.n_7d }}/{{ s.n_30d }})</span></td>
+            <td class="num">{{ "%+.2f"|format(s.tone_7d) }}</td>
+            <td class="num muted">{{ "%+.2f"|format(s.tone_30d) }}</td>
+            <td class="num {{ 'pos' if s.tone_delta >= 0 else 'neg' }}">{{ "%+.2f"|format(s.tone_delta) }}</td>
+            <td>
+              <span class="dir-pill {% if s.inflection_label == 'TURNING_POSITIVE' %}up{% elif s.inflection_label == 'TURNING_NEGATIVE' %}down{% else %}neutral{% endif %}" style="font-size:11px;">
+                {% if s.inflection_label == 'TURNING_POSITIVE' %}▲ Turning positive
+                {% elif s.inflection_label == 'TURNING_NEGATIVE' %}▼ Turning negative
+                {% else %}Steady{% endif %}
+              </span>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="muted">No sentiment drift rows yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:0;">
+    <div class="card-title"><span>Companies with sharpest narrative shift</span></div>
+    <div class="table-wrap" style="margin-bottom:0; box-shadow:none;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr>
+            <th>Company</th>
+            <th class="num">7D tone</th>
+            <th class="num">30D avg</th>
+            <th class="num">Shift</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in quant.company_sentiment %}
+          <tr>
+            <td><a href="/companies/{{ c.entity_key }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ c.entity_key }}</a> <span class="muted" style="font-size:11px;">(N={{ c.n_7d }})</span></td>
+            <td class="num">{{ "%+.2f"|format(c.tone_7d) }}</td>
+            <td class="num muted">{{ "%+.2f"|format(c.tone_30d) }}</td>
+            <td class="num {{ 'pos' if c.tone_delta >= 0 else 'neg' }}">{{ "%+.2f"|format(c.tone_delta) }}</td>
+            <td>
+              <span class="dir-pill {% if c.inflection_label == 'TURNING_POSITIVE' %}up{% elif c.inflection_label == 'TURNING_NEGATIVE' %}down{% else %}neutral{% endif %}" style="font-size:11px;">
+                {% if c.inflection_label == 'TURNING_POSITIVE' %}▲ Turning positive
+                {% elif c.inflection_label == 'TURNING_NEGATIVE' %}▼ Turning negative
+                {% else %}Steady{% endif %}
+              </span>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="muted">No company tone shifts yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var btns = document.querySelectorAll('.js-qhub');
+  if (!btns.length) return;
+  btns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var hub = btn.getAttribute('data-hub') || '';
+      btns.forEach(function (b) { b.classList.toggle('active', b === btn); });
+      document.querySelectorAll('.js-qrow').forEach(function (tr) {
+        var rhub = tr.getAttribute('data-hub') || '';
+        tr.style.display = (!hub || rhub === hub) ? '' : 'none';
+      });
+    });
+  });
+})();
+</script>
+
+{% endblock %}

@@ -275,8 +275,11 @@ async def causal_security_middleware(request: Request, call_next):
     # API rate limit & same-origin harvest guard (exempts health, CSV downloads, and Bearer-authed vault sync)
     if path.startswith("/api/v1/") and not is_health and not is_testing:
         is_download = path.endswith(".csv") or path in ("/api/v1/proof/verify", "/api/v1/proof/chain")
-        has_bearer = (request.headers.get("authorization") or "").lower().startswith("bearer ")
-        is_vault_sync = path.startswith("/api/v1/vault/") and has_bearer
+        has_bearer = (
+            (request.headers.get("authorization") or "").lower().startswith("bearer ")
+            or bool((request.headers.get("x-causal-sync-token") or "").strip())
+        )
+        is_vault_sync = (path.startswith("/api/v1/vault/") or path == "/api/v1/internal/reload") and has_bearer
         if not is_download and not is_vault_sync:
             fetch_site = (request.headers.get("sec-fetch-site") or "").lower()
             referer = request.headers.get("referer") or ""

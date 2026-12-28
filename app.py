@@ -45,6 +45,7 @@ from historical_analogs import find_analogs_for_dossier
 from hf_sync import merge_collector_vault_into_analyst, restore_from_hf_dataset
 from impact import preview_exposed_companies
 from local_models import get_space_role, model_ram_budget_report
+import quant_engine
 import semantic_index
 from playground import (
     build_company_event_pins,
@@ -640,8 +641,8 @@ def _resolve_nav_section(request: Request, active_nav: str) -> Tuple[str, str]:
         return "companies", active_nav
     if active_nav == "macro":
         return "markets", "macro"
-    if active_nav == "dataset":
-        return "explore", "dataset"
+    if active_nav in ("dataset", "quant"):
+        return "explore", active_nav
     if active_nav in ("scorecard", "proof", "lab", "sources", "methodology"):
         return "track_record", active_nav
     if active_nav == "compare":
@@ -1157,12 +1158,17 @@ def companies_page(
     sector: str = Query(""),
     q: str = Query(""),
 ):
+    all_cached = mem_cached("companies_list_all", 120.0, lambda: _query_companies())
     if q.strip():
-        found = search_companies_fts(q.strip(), limit=48)
+        found = search_companies_fts(q.strip(), limit=60)
         tickers = {r["ticker"] for r in found}
-        companies = [c for c in _query_companies() if c["ticker"] in tickers]
+        companies = [dict(c) for c in all_cached if c["ticker"] in tickers]
     else:
-        companies = _query_companies(hub=hub, sector=sector)
+        companies = [
+            dict(c) for c in all_cached
+            if (not hub or str(c["hub"]).upper() == hub.upper())
+            and (not sector or str(c["sector"]).lower() == sector.lower())
+        ]
 
     all_sectors = sorted(_cfg.SECTOR_REGISTRY.keys())
     sparks = mem_cached("company_sparks_20", 120.0, lambda: get_company_sparklines(points=20))
@@ -1441,6 +1447,7 @@ def company_detail_page(request: Request, ticker: str, range: str = Query("1y"))
         "filing_enrichments": enrichments,
         "nse_order_wins": nse_order_wins,
         "historical_analogs": semantic_index.get_company_historical_analogs(int(comp["id"]), limit=5),
+        "quant_profile": quant_engine.get_company_quant_profile(int(comp["id"]), ticker=comp["ticker"]),
     })
     return templates.TemplateResponse(request, "company_detail.html", ctx)
 
@@ -2178,13 +2185,16 @@ def api_compare_simulate(
     usd_inr_pct: float = Query(0.0, ge=-15.0, le=15.0),
     usd_jpy_pct: float = Query(0.0, ge=-15.0, le=15.0),
     copper_pct: float = Query(0.0, ge=-30.0, le=30.0),
+    tickers: str = Query(""),
 ):
+    tk_list = [t.strip().upper() for t in tickers.split(",") if t.strip()][:30] if tickers.strip() else None
     return build_what_if_simulation(
         brent_pct=brent_pct,
         us10y_bps=us10y_bps,
         usd_inr_pct=usd_inr_pct,
         usd_jpy_pct=usd_jpy_pct,
         copper_pct=copper_pct,
+        tickers=tk_list,
     )
 
 
@@ -2516,6 +2526,77 @@ def api_macro_series(series_key: str, limit: int = Query(90, ge=5, le=365)):
 def api_companies(hub: str = Query(""), sector: str = Query("")):
     items = _query_companies(hub=hub, sector=sector)
     return {"count": len(items), "companies": items}
+
+
+@app.get("/quant", response_class=HTMLResponse)
+def quant_lab_page(request: Request):
+    quant_data = mem_cached("quant_lab_overview", 120.0, lambda: quant_engine.build_quant_lab_overview())
+    ctx = _base_ctx(request, "quant")
+    ctx.update({"quant": quant_data})
+    return templates.TemplateResponse(request, "quant.html", ctx)
+
+
+@app.get("/api/v1/quant/overview")
+def api_quant_overview():
+    return mem_cached("quant_lab_overview", 120.0, lambda: quant_engine.build_quant_lab_overview())
+
+
+@app.get("/api/v1/quant/company/{ticker}")
+def api_quant_company(ticker: str):
+    tk_key = ticker.strip().upper()
+
+    def _load() -> Optional[Dict[str, Any]]:
+        conn = get_db_connection()
+        try:
+            row = conn.execute("SELECT id, ticker FROM companies WHERE UPPER(ticker) = UPPER(?) LIMIT 1", (tk_key,)).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return None
+        return quant_engine.get_company_quant_profile(int(row["id"]), ticker=str(row["ticker"]))
+
+    res = mem_cached(f"quant_co:{tk_key}", 90.0, _load)
+    if res is None:
+        raise HTTPException(status_code=404, detail="Company not found")
+    return res
+
+
+@app.post("/api/v1/internal/reload")
+def api_internal_reload(request: Request):
+    """
+    Authenticated Space 1 -> Space 2 live sync hook.
+    Verifies Bearer token in constant time against CAUSAL_SYNC_SECRET / HF_TOKEN,
+    pulls the latest scorecard + merges collector vault, clears caches, and pre-warms.
+    """
+    import hmac
+
+    expected = (os.getenv("CAUSAL_SYNC_SECRET") or os.getenv("HF_TOKEN") or "").strip()
+    auth = str(request.headers.get("authorization") or "").strip()
+    provided = str(request.headers.get("x-causal-sync-token") or "").strip() or (
+        auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    )
+    if not expected or not provided or not hmac.compare_digest(expected, provided):
+        raise HTTPException(status_code=403, detail="Unauthorized internal sync request")
+
+    if _cfg.is_testing_mode():
+        clear_mem_cache()
+        return {"status": "reloaded_test_mode"}
+
+    from hf_sync import merge_collector_vault_into_analyst, restore_from_hf_dataset
+    from local_models import get_space_role
+
+    role = get_space_role()
+    rest = restore_from_hf_dataset(role=role)
+    merged = merge_collector_vault_into_analyst() if role == "analyst" else {"status": "skipped"}
+    clear_mem_cache()
+    if role != "collector":
+        semantic_index.prewarm_analytics_cache(async_bg=True)
+    return {
+        "status": "reloaded",
+        "role": role,
+        "restore": rest.get("status"),
+        "vault_merge": merged.get("status"),
+    }
 
 
 @app.get("/api/v1/search")

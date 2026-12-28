@@ -658,6 +658,43 @@ def merge_collector_vault_db(vault_db_path: str, target_db_path: str = "") -> Di
                     """
                 )
 
+            # 7. Propagate FinBERT neural tone scores & sentiment momentum from Collector vault
+            if _has_both("event_clusters"):
+                v_cols = {str(r[1]) for r in conn.execute("PRAGMA vault.table_info(event_clusters)").fetchall()}
+                m_cols = {str(r[1]) for r in conn.execute("PRAGMA main.table_info(event_clusters)").fetchall()}
+                if "finbert_label" in v_cols and "finbert_label" in m_cols:
+                    conn.execute(
+                        """
+                        UPDATE main.event_clusters
+                        SET finbert_label = (
+                                SELECT v.finbert_label FROM vault.event_clusters v
+                                WHERE v.slug = main.event_clusters.slug AND v.finbert_label != ''
+                                LIMIT 1
+                            ),
+                            finbert_score = (
+                                SELECT v.finbert_score FROM vault.event_clusters v
+                                WHERE v.slug = main.event_clusters.slug AND v.finbert_label != ''
+                                LIMIT 1
+                            )
+                        WHERE EXISTS (
+                            SELECT 1 FROM vault.event_clusters v
+                            WHERE v.slug = main.event_clusters.slug AND v.finbert_label != ''
+                        )
+                        """
+                    )
+            if _has_both("sentiment_momentum_daily"):
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO main.sentiment_momentum_daily
+                    (entity_type, entity_key, as_of_date, tone_7d, tone_30d, tone_delta,
+                     n_7d, n_30d, inflection_label, engine, computed_at)
+                    SELECT entity_type, entity_key, as_of_date, tone_7d, tone_30d, tone_delta,
+                           n_7d, n_30d, inflection_label, engine, computed_at
+                    FROM vault.sentiment_momentum_daily
+                    WHERE engine = 'ProsusAI/finbert'
+                    """
+                )
+
         conn.execute("DETACH DATABASE vault")
     finally:
         conn.close()
