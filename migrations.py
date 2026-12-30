@@ -20,6 +20,7 @@ MIGRATION_005_ID = "005_phase4b_governance_backtracking_analogs"
 MIGRATION_006_ID = "006_phase4e_daily_accuracy_proof_ledger"
 MIGRATION_007_ID = "007_phase6_quant_decomposition_lead_lag_bootstrap_sentiment"
 MIGRATION_008_ID = "008_phase7_daily_dummy_picks_log"
+MIGRATION_009_ID = "009_phase7b_daily_dummy_basket_multi_company"
 
 
 def _connect(db_path: str) -> sqlite3.Connection:
@@ -562,5 +563,61 @@ def down_008(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
     return {
         "status": "reverted",
         "version": MIGRATION_008_ID,
+        "backup_path": backup_path,
+    }
+
+
+def up_009(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Records & ensures Phase 7B Multi-Company Daily Dummy Basket (Top 5 Up + Top 5 Watch Out)."""
+    import db as _db
+
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="up_009") if create_backup else ""
+    _db.init_db(target, force=True)
+    conn = _connect(target)
+    try:
+        _ensure_migrations_table(conn)
+        already = conn.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = ? LIMIT 1",
+            (MIGRATION_009_ID,),
+        ).fetchone()
+        if not already:
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at, notes) VALUES (?, ?, ?)",
+                (
+                    MIGRATION_009_ID,
+                    datetime.now(timezone.utc).isoformat(),
+                    "Phase 7B: immutable daily_dummy_basket table for diversified Top 5 Long + Top 5 Watch Out daily simulation",
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "applied" if not already else "already_applied",
+        "version": MIGRATION_009_ID,
+        "backup_path": backup_path,
+    }
+
+
+def down_009(db_path: str, create_backup: bool = True) -> Dict[str, Any]:
+    """Reverts Phase 7B daily_dummy_basket table cleanly with verified backup."""
+    target = _cfg.get_db_path(db_path)
+    backup_path = backup_before_migration(target, tag="down_009") if create_backup else ""
+    conn = _connect(target)
+    try:
+        conn.execute("DROP TRIGGER IF EXISTS daily_dummy_basket_immutable_update;")
+        conn.execute("DROP TRIGGER IF EXISTS daily_dummy_basket_immutable_delete;")
+        conn.execute("DROP TABLE IF EXISTS daily_dummy_basket;")
+        conn.execute("DELETE FROM schema_migrations WHERE version = ?", (MIGRATION_009_ID,))
+        res = conn.execute("PRAGMA integrity_check;").fetchone()
+        if not res or str(res[0]).lower() != "ok":
+            raise RuntimeError(f"Post-down_009 integrity check failed: {res}")
+        conn.commit()
+    finally:
+        conn.close()
+    return {
+        "status": "reverted",
+        "version": MIGRATION_009_ID,
         "backup_path": backup_path,
     }

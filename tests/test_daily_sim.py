@@ -110,6 +110,11 @@ def test_migration_008_reversible(tmp_path):
     assert migrations.up_008(db_file, create_backup=False)["status"] == "already_applied"
     assert migrations.down_008(db_file, create_backup=True)["status"] == "reverted"
     assert migrations.up_008(db_file, create_backup=False)["status"] == "applied"
+    # Migration 009 (multi-company basket) is also fully reversible
+    assert migrations.up_009(db_file, create_backup=False)["status"] == "applied"
+    assert migrations.up_009(db_file, create_backup=False)["status"] == "already_applied"
+    assert migrations.down_009(db_file, create_backup=True)["status"] == "reverted"
+    assert migrations.up_009(db_file, create_backup=False)["status"] == "applied"
 
 
 def test_daily_sim_lock_immutability_grade_and_routes(tmp_path, monkeypatch):
@@ -134,6 +139,10 @@ def test_daily_sim_lock_immutability_grade_and_routes(tmp_path, monkeypatch):
             conn.execute("UPDATE daily_dummy_picks SET ticker = 'MSFT' WHERE slot_type = 'LONG'")
         with pytest.raises(sqlite3.IntegrityError, match="IMMUTABLE DAILY SIM"):
             conn.execute("DELETE FROM daily_dummy_picks WHERE slot_type = 'LONG'")
+        with pytest.raises(sqlite3.IntegrityError, match="IMMUTABLE DAILY SIM"):
+            conn.execute("UPDATE daily_dummy_basket SET ticker = 'MSFT' WHERE slot_type = 'LONG'")
+        with pytest.raises(sqlite3.IntegrityError, match="IMMUTABLE DAILY SIM"):
+            conn.execute("DELETE FROM daily_dummy_basket WHERE slot_type = 'LONG'")
     finally:
         conn.close()
 
@@ -184,6 +193,9 @@ def test_daily_sim_lock_immutability_grade_and_routes(tmp_path, monkeypatch):
     assert r_html.status_code == 200
     assert "Daily $100 sim" in r_html.text
     assert "NVDA" in r_html.text
+    assert "XOM" in r_html.text
+    assert "Split evenly" in r_html.text
+    assert "Filter region" in r_html.text
     assert "$104.00" in r_html.text
 
     r_json = client.get("/api/v1/daily-sim")
@@ -192,7 +204,7 @@ def test_daily_sim_lock_immutability_grade_and_routes(tmp_path, monkeypatch):
 
     r_csv = client.get("/api/v1/daily-sim/export.csv")
     assert r_csv.status_code == 200
-    assert "pick_date,target_date,slot_type,ticker" in r_csv.text
+    assert "pick_date,target_date,slot_type,rank_num,ticker" in r_csv.text
     assert "NVDA" in r_csv.text
 
 

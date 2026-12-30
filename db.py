@@ -1088,6 +1088,96 @@ def init_db(db_path: str = "", *, force: bool = False) -> str:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_dummy_picks_date ON daily_dummy_picks(pick_date DESC, slot_type);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_dummy_picks_status ON daily_dummy_picks(status, target_date);")
 
+        # Phase 7B: Multi-company immutable daily dummy basket (Top 5 Likely Up + Top 5 Watch Out)
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS daily_dummy_basket (
+            id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+            pick_date               TEXT NOT NULL,
+            slot_type               TEXT NOT NULL CHECK (slot_type IN ('LONG', 'WATCH_OUT')),
+            rank_num                INTEGER NOT NULL CHECK (rank_num BETWEEN 1 AND 10),
+            target_date             TEXT NOT NULL,
+            company_id              INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+            ticker                  TEXT NOT NULL,
+            company_name            TEXT NOT NULL,
+            hub                     TEXT NOT NULL DEFAULT 'US',
+            sector                  TEXT NOT NULL DEFAULT '',
+            currency                TEXT NOT NULL DEFAULT 'USD',
+            direction               TEXT NOT NULL CHECK (direction IN ('TAILWIND', 'HEADWIND', 'CASH')),
+            stake_usd               REAL NOT NULL DEFAULT 100.0,
+            entry_date              TEXT NOT NULL,
+            entry_price             REAL,
+            benchmark_series_key    TEXT NOT NULL DEFAULT 'IDX_GSPC',
+            benchmark_entry_price   REAL,
+            dossier_id              INTEGER,
+            hypothesis_id           INTEGER,
+            confidence_score        REAL NOT NULL DEFAULT 0.0,
+            confidence_label        TEXT NOT NULL DEFAULT 'Weak',
+            confluence_score        INTEGER NOT NULL DEFAULT 0,
+            priced_in_status        TEXT NOT NULL DEFAULT '',
+            earnings_warning        INTEGER NOT NULL DEFAULT 0,
+            finbert_tone_7d         REAL,
+            expected_lo_pct         REAL,
+            expected_hi_pct         REAL,
+            predicted_low_usd       REAL,
+            predicted_high_usd      REAL,
+            reason_summary          TEXT NOT NULL,
+            evidence_json           TEXT NOT NULL DEFAULT '[]',
+            status                  TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'GRADED', 'CASH')),
+            exit_date               TEXT,
+            exit_price              REAL,
+            benchmark_exit_price    REAL,
+            actual_return_pct       REAL,
+            benchmark_return_pct    REAL,
+            alpha_pct               REAL,
+            final_value_usd         REAL,
+            profit_usd              REAL,
+            verdict                 TEXT NOT NULL DEFAULT 'PENDING' CHECK (verdict IN ('PENDING', 'RIGHT', 'MISS', 'FLAT', 'CASH')),
+            actual_summary          TEXT NOT NULL DEFAULT '',
+            entry_hash              TEXT NOT NULL,
+            created_at              TEXT NOT NULL,
+            graded_at               TEXT,
+            UNIQUE(pick_date, slot_type, rank_num)
+        );
+        """)
+
+        cur.execute("""
+        CREATE TRIGGER IF NOT EXISTS daily_dummy_basket_immutable_update
+        BEFORE UPDATE ON daily_dummy_basket
+        BEGIN
+            SELECT CASE
+                WHEN OLD.status = 'GRADED' THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: graded basket pick cannot be altered')
+                WHEN OLD.pick_date != NEW.pick_date
+                  OR OLD.slot_type != NEW.slot_type
+                  OR OLD.rank_num != NEW.rank_num
+                  OR OLD.target_date != NEW.target_date
+                  OR IFNULL(OLD.ticker, '') != IFNULL(NEW.ticker, '')
+                  OR OLD.direction != NEW.direction
+                  OR OLD.stake_usd != NEW.stake_usd
+                  OR OLD.entry_date != NEW.entry_date
+                  OR IFNULL(OLD.entry_price, -1) != IFNULL(NEW.entry_price, -1)
+                  OR OLD.benchmark_series_key != NEW.benchmark_series_key
+                  OR IFNULL(OLD.benchmark_entry_price, -1) != IFNULL(NEW.benchmark_entry_price, -1)
+                  OR OLD.reason_summary != NEW.reason_summary
+                  OR OLD.confidence_score != NEW.confidence_score
+                  OR OLD.entry_hash != NEW.entry_hash
+                  OR OLD.created_at != NEW.created_at THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: locked basket prediction fields cannot be modified')
+            END;
+        END;
+        """)
+
+        cur.execute("""
+        CREATE TRIGGER IF NOT EXISTS daily_dummy_basket_immutable_delete
+        BEFORE DELETE ON daily_dummy_basket
+        BEGIN
+            SELECT RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: daily basket log cannot be deleted');
+        END;
+        """)
+
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_dummy_basket_date ON daily_dummy_basket(pick_date DESC, slot_type, rank_num);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_dummy_basket_status ON daily_dummy_basket(status, target_date);")
+
         cur.execute("CREATE INDEX IF NOT EXISTS idx_eod_attr_date ON eod_move_attributions(move_date DESC, attribution_status);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_src_reg_stage ON source_registry(lifecycle_stage, sector);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_src_logs_name ON source_fetch_logs(source_name, checked_at DESC);")
