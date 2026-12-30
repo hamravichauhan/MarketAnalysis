@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Portfolio Stress &amp; Correlation Lab — Causal Lab{% endblock %}
+{% block content %}
+
+<section class="today-head" style="padding-bottom:14px; margin-bottom:16px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">5-year real history &middot; Equal-weight stress lab &middot; Research only</p>
+      <h1 class="today-title" style="margin-bottom:4px;">Portfolio &amp; watchlist stress lab</h1>
+      <p class="muted" style="margin:0; font-size:14.5px;">Test any 2&ndash;12 global stocks for hidden correlation overlaps, industry concentration, tail risk (VaR/CVaR), and real 5-year macro shock resilience.</p>
+    </div>
+    <button type="button" class="btn sm" id="pfLoadWatchlist">Load My Watchlist (&#9733;)</button>
+  </div>
+</section>
+
+<form method="get" action="/portfolio" class="card" style="padding:14px 16px; margin-bottom:20px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;" id="pfForm">
+  <label for="pfTickersInput" style="font-size:12.5px; font-weight:600; color:var(--text-sec);">Tickers (comma-separated, up to 12):</label>
+  <input id="pfTickersInput" name="tickers" type="text" value="{{ tickers_str }}" placeholder="NVDA, TSM, ASML.AS, TCS.NS, XOM" class="search-input mono" style="flex:1; min-width:240px; padding:7px 10px; font-size:13px;">
+  <button type="submit" class="btn primary sm">Analyze basket</button>
+  <div style="display:flex; gap:6px; flex-wrap:wrap; width:100%; margin-top:4px; font-size:11.5px;">
+    <span class="muted">Presets:</span>
+    <a href="/portfolio?tickers=NVDA,TSM,ASML.AS,TCS.NS,XOM" class="chip">Global Barbell</a>
+    <a href="/portfolio?tickers=NVDA,AMD,AVGO,TSM,ASML.AS" class="chip">AI Semis (overlap test)</a>
+    <a href="/portfolio?tickers=HDFCBANK.NS,ICICIBANK.NS,TCS.NS,RELIANCE.NS,LT.NS" class="chip">India Leaders</a>
+    <a href="/portfolio?tickers=PG,WMT,JNJ,XOM,GEV,EQIX" class="chip">Defensive Grid</a>
+  </div>
+</form>
+
+{% if pf.error %}
+<div class="empty-state-card">
+  <h3>{{ pf.error }}</h3>
+  <p>Pick any 2&ndash;12 tracked companies from the <a href="/screener" style="text-decoration:underline;">150-company screener</a> or try a preset above.</p>
+</div>
+{% else %}
+
+{% if pf.alerts %}
+<div class="card" style="margin-bottom:18px; padding:12px 16px; border-left:3px solid var(--mixed);">
+  <div style="font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--mixed); margin-bottom:4px;">Risk &amp; overlap alerts</div>
+  <ul style="margin:0; padding-left:18px; font-size:13px;">
+    {% for al in pf.alerts %}<li>{{ al }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<section class="metric-strip" style="margin-bottom:22px;">
+  <div class="metric-cell">
+    <div class="metric-lbl">1Y Return vs S&amp;P 500</div>
+    <div class="metric-val {{ 'pos' if (pf.port_ret_1y_pct or 0) >= 0 else 'neg' }}">{{ "%+.1f%%"|format(pf.port_ret_1y_pct) if pf.port_ret_1y_pct is not none else "—" }}</div>
+    <div class="metric-sub">S&amp;P 500: {{ "%+.1f%%"|format(pf.spx_ret_1y_pct) if pf.spx_ret_1y_pct is not none else "—" }}</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Annualized Vol (1Y) <span class="tip-icon" tabindex="0" data-tip="Portfolio volatility compared to the average single stock inside it. Diversification benefit shows how much risk was cancelled out by combining uncorrelated stocks.">?</span></div>
+    <div class="metric-val">{{ "%.1f%%"|format(pf.port_1y.ann_vol_pct) if pf.port_1y.ann_vol_pct is not none else "—" }}</div>
+    <div class="metric-sub">{% if pf.diversification_benefit_pct is not none %}-{{ "%.1f%%"|format(pf.diversification_benefit_pct) }} vs avg stock ({{ "%.1f%%"|format(pf.avg_single_vol_pct) }}){% else %}&mdash;{% endif %}</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Max Drawdown (1Y)</div>
+    <div class="metric-val neg">{{ "%.1f%%"|format(pf.dd_1y.max_dd_pct) if pf.dd_1y.max_dd_pct is not none else "—" }}</div>
+    <div class="metric-sub">Peak to trough</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Daily Tail Risk (VaR / CVaR) <span class="tip-icon" tabindex="0" data-tip="VaR 95%: worst 1-in-20 day loss. CVaR 95%: average loss on those worst 5% of days (over 5Y history).">?</span></div>
+    <div class="metric-val neg">{{ "%.2f%%"|format(pf.port_5y.var_95_pct) if pf.port_5y.var_95_pct is not none else "—" }}</div>
+    <div class="metric-sub">Avg worst 5%: {{ "%.2f%%"|format(pf.port_5y.cvar_95_pct) if pf.port_5y.cvar_95_pct is not none else "—" }}</div>
+  </div>
+</section>
+
+<!-- 1Y EQUITY CURVE -->
+<div class="card" style="margin-bottom:22px;">
+  <div class="section-label" style="margin-top:0;"><span>1-year equal-weight curve vs. S&amp;P 500 ($100 indexed)</span></div>
+  <div class="chart-box sm js-echart" style="height:240px;" data-chart='{{ pf_chart_json | safe }}'></div>
+</div>
+
+<div class="grid-equal-2" style="gap:18px; margin-bottom:22px;">
+  <!-- HISTORICAL MACRO SHOCK REPLAY -->
+  <section class="card" style="margin:0;">
+    <div class="section-label" style="margin-top:0;">
+      <span>Real 5Y macro shock replay</span>
+      <span class="tip-icon" tabindex="0" data-tip="Exact average 1-day return of this basket during the 5% biggest Oil, VIX, US 10Y, and S&P 500 shock days over the last 5 years.">?</span>
+    </div>
+    <div class="table-wrap" style="box-shadow:none; margin-top:6px;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr>
+            <th>Historical Shock</th>
+            <th class="num">Basket Avg</th>
+            <th class="num">S&amp;P Avg</th>
+            <th class="num">Worst Day</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for st in pf.stress_tests %}
+          <tr>
+            <td style="font-size:12px;"><strong>{{ st.scenario }}</strong> <span class="muted">(N={{ st.n_days }})</span></td>
+            <td class="num mono {{ 'pos' if (st.avg_port_pct or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.2f%%"|format(st.avg_port_pct) }}</td>
+            <td class="num mono muted">{{ "%+.2f%%"|format(st.avg_spx_pct) if st.avg_spx_pct is not none else "—" }}</td>
+            <td class="num mono neg">{{ "%+.2f%%"|format(st.worst_port_pct) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- PAIRWISE CORRELATION MATRIX -->
+  <section class="card" style="margin:0;">
+    <div class="section-label" style="margin-top:0;">
+      <span>Pairwise correlation (252D)</span>
+      <span class="tip-icon" tabindex="0" data-tip="Values above +0.65 mean two stocks moved very tightly together — holding both adds less diversification than expected.">?</span>
+    </div>
+    <div class="table-wrap" style="box-shadow:none; margin-top:6px;">
+      <table class="data-table compact-table" style="text-align:center; font-size:11.5px;">
+        <thead>
+          <tr>
+            <th style="text-align:left;">Ticker</th>
+            {% for tk in pf.tickers %}<th class="mono" style="text-align:center;">{{ tk.split('.')[0] }}</th>{% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in pf.corr_matrix %}
+          <tr>
+            <td class="mono" style="text-align:left; font-weight:700;">{{ row.ticker.split('.')[0] }}</td>
+            {% for v in row.cells %}
+            <td class="mono" style="
+              {% if v is none %}color:var(--text-sec);
+              {% elif v == 1.0 %}opacity:0.45;
+              {% elif v >= 0.65 %}background:rgba(180,35,24,0.16); color:var(--down); font-weight:700;
+              {% elif v >= 0.35 %}background:rgba(180,35,24,0.06);
+              {% elif v <= -0.15 %}background:rgba(19,122,75,0.14); color:var(--up); font-weight:600;
+              {% endif %}">{{ "%.2f"|format(v) if v is not none else "—" }}</td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<!-- HOLDINGS RISK BREAKDOWN -->
+<section class="card" style="margin-bottom:0;">
+  <div class="section-label" style="margin-top:0;"><span>Holdings risk breakdown</span></div>
+  <div class="table-wrap" style="box-shadow:none; margin-top:6px;">
+    <table class="data-table compact-table">
+      <thead>
+        <tr>
+          <th data-sortable>Company</th>
+          <th data-sortable>Region</th>
+          <th data-sortable>Industry</th>
+          <th class="num" data-sortable>1Y Vol</th>
+          <th class="num" data-sortable>1Y Sharpe</th>
+          <th class="num" data-sortable>Daily VaR 95%</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in pf.holdings %}
+        <tr>
+          <td><a href="/companies/{{ h.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ h.ticker }}</a> <span class="muted" style="font-size:11.5px;">{{ h.name }}</span></td>
+          <td style="font-size:12px;">{{ h.hub | human_hub }}</td>
+          <td style="font-size:12px;" class="muted">{{ h.sector }}</td>
+          <td class="num mono">{{ "%.1f%%"|format(h.ann_vol_1y_pct) if h.ann_vol_1y_pct is not none else "—" }}</td>
+          <td class="num mono {{ 'pos' if (h.sharpe_1y or 0) >= 0.5 else ('neg' if (h.sharpe_1y or 0) < 0 else '') }}">{{ "%.2f"|format(h.sharpe_1y) if h.sharpe_1y is not none else "—" }}</td>
+          <td class="num mono neg">{{ "%.2f%%"|format(h.var_95_1y_pct) if h.var_95_1y_pct is not none else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<script>
+(function () {
+  var btn = document.getElementById('pfLoadWatchlist');
+  if (!btn) return;
+  btn.addEventListener('click', function () {
+    try {
+      var list = JSON.parse(localStorage.getItem('causal_watchlist') || '[]');
+      if (Array.isArray(list) && list.length >= 2) {
+        window.location.href = '/portfolio?tickers=' + encodeURIComponent(list.slice(0, 12).join(','));
+      } else {
+        alert('Star at least 2 companies (☆) first to load your watchlist.');
+      }
+    } catch (_) {
+      alert('Could not read saved watchlist.');
+    }
+  });
+})();
+</script>
+{% endblock %}

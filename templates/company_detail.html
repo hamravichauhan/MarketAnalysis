@@ -23,6 +23,7 @@
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;" class="no-print">
       <button type="button" class="btn sm js-star-btn" data-ticker="{{ company.ticker }}" aria-label="Add {{ company.ticker }} to watchlist" style="font-size:15px;">&#9734;</button>
       <a href="{{ compare_competitors_url }}" class="btn sm">Compare with Competitors{% if tracked_competitors_count %} ({{ tracked_competitors_count }}){% endif %} {{ icon('arrow-right', 13) }}</a>
+      <a href="/api/v8/company/{{ company.ticker }}/tearsheet.md" class="btn sm ghost" title="Download clean Markdown research memo">Export Memo (.md)</a>
       <button type="button" class="btn sm ghost" onclick="window.print()">{{ icon('printer', 13) }} Print</button>
     </div>
   </div>
@@ -493,6 +494,44 @@
       <p class="muted" style="font-size:12px; margin:8px 0 0;">
         News tone drift (7D vs. 30D): <strong>{{ "%+.2f"|format(sm.tone_7d) }}</strong> vs {{ "%+.2f"|format(sm.tone_30d) }}
         ({{ 'turning positive' if sm.inflection_label == 'TURNING_POSITIVE' else ('turning negative' if sm.inflection_label == 'TURNING_NEGATIVE' else 'steady') }}, N={{ sm.n_7d }}/{{ sm.n_30d }}).
+      </p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <!-- 5Y RISK GEOMETRY, TAIL RISK & SEASONALITY -->
+    {% if risk_profile and risk_profile.available %}
+    {% set r5 = risk_profile.risk_5y %}
+    <section id="sec-risk" aria-label="Risk geometry and 5-year seasonality" style="margin-bottom:20px;">
+      <div class="section-label">
+        <span>Risk &amp; 5Y seasonality</span>
+        <span class="tip-icon" tabindex="0" data-tip="Computed strictly from {{ risk_profile.n_days }} real daily closes ({{ risk_profile.start_date }} to {{ risk_profile.end_date }}). VaR 95% = 1-in-20 worst day; CVaR 95% = average loss on those worst 5% days.">?</span>
+      </div>
+      <div class="co-kv">
+        <div>
+          <div class="co-kv-val neg">{{ "%.1f%%"|format(risk_profile.dd_5y.max_dd_pct) if risk_profile.dd_5y.max_dd_pct is not none else "—" }}</div>
+          <div class="co-kv-lbl">5Y max drawdown</div>
+        </div>
+        <div>
+          <div class="co-kv-val">{{ "%.1f%%"|format(r5.ann_vol_pct) if r5.ann_vol_pct is not none else "—" }}</div>
+          <div class="co-kv-lbl">5Y volatility ({{ risk_profile.vol_regime }})</div>
+        </div>
+        <div>
+          <div class="co-kv-val neg">{{ "%.2f%%"|format(r5.cvar_95_pct) if r5.cvar_95_pct is not none else "—" }}</div>
+          <div class="co-kv-lbl">Worst 5% avg day</div>
+        </div>
+        <div>
+          <div class="co-kv-val">{{ "%.2f"|format(r5.sharpe) if r5.sharpe is not none else "—" }}</div>
+          <div class="co-kv-lbl">5Y Sharpe (0% RF)</div>
+        </div>
+      </div>
+      {% if risk_profile.best_month and risk_profile.worst_month %}
+      <p class="muted" style="font-size:12px; margin:8px 0 0;">
+        5Y monthly pattern: strongest <strong class="pos">{{ risk_profile.best_month.label }} ({{ "%+.1f%%"|format(risk_profile.best_month.median_pct) }})</strong>
+        &middot; weakest <strong class="neg">{{ risk_profile.worst_month.label }} ({{ "%+.1f%%"|format(risk_profile.worst_month.median_pct) }})</strong>
+        {% if risk_profile.current_month and risk_profile.current_month.median_pct is not none %}
+        &middot; this month ({{ risk_profile.current_month.label }}): <strong>{{ "%+.1f%%"|format(risk_profile.current_month.median_pct) }}</strong> (N={{ risk_profile.current_month.n_years }}y)
+        {% endif %}
       </p>
       {% endif %}
     </section>

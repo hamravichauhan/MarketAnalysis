@@ -49,6 +49,7 @@ import quant_engine
 import daily_sim
 import v8_analytics
 import v8_intel
+import v8_risk
 import semantic_index
 from playground import (
     build_company_event_pins,
@@ -657,7 +658,7 @@ def _resolve_nav_section(request: Request, active_nav: str) -> Tuple[str, str]:
         return "companies", active_nav
     if active_nav in ("macro", "radar"):
         return "markets", active_nav
-    if active_nav in ("dataset", "quant"):
+    if active_nav in ("dataset", "quant", "portfolio"):
         return "explore", active_nav
     if active_nav in ("scorecard", "proof", "lab", "sources", "methodology"):
         return "track_record", active_nav
@@ -1474,6 +1475,7 @@ def company_detail_page(request: Request, ticker: str, range: str = Query("1y"))
         "quant_profile": quant_engine.get_company_quant_profile(int(comp["id"]), ticker=comp["ticker"]),
         "quality_score": v8_analytics.compute_company_quality_score(int(comp["id"]), ticker=comp["ticker"]),
         "company_track_record": v8_analytics.build_company_track_record(int(comp["id"]), ticker=comp["ticker"]),
+        "risk_profile": v8_risk.compute_company_risk_profile(int(comp["id"])),
     })
     return templates.TemplateResponse(request, "company_detail.html", ctx)
 
@@ -2593,14 +2595,65 @@ def quant_lab_page(request: Request, corr_window: int = Query(90), hz: int = Que
 @app.get("/radar", response_class=HTMLResponse)
 def radar_page(request: Request):
     radar = mem_cached("v8_radar", 120.0, v8_intel.build_divergence_and_ripple_radar)
+    rrg = mem_cached("v8_rrg", 300.0, v8_risk.build_relative_strength_matrix)
     ctx = _base_ctx(request, "radar")
-    ctx.update({"radar": radar})
+    ctx.update({"radar": radar, "rrg": rrg})
     return templates.TemplateResponse(request, "radar.html", ctx)
 
 
 @app.get("/api/v8/radar")
 def api_v8_radar():
     return mem_cached("v8_radar", 120.0, v8_intel.build_divergence_and_ripple_radar)
+
+
+@app.get("/api/v8/rrg")
+def api_v8_rrg():
+    return mem_cached("v8_rrg", 300.0, v8_risk.build_relative_strength_matrix)
+
+
+@app.get("/portfolio", response_class=HTMLResponse)
+def portfolio_lab_page(request: Request, tickers: str = Query("NVDA,TSM,ASML.AS,TCS.NS,XOM")):
+    tk_list = [x.strip().upper() for x in (tickers or "").split(",") if x.strip()][:12]
+    pf = v8_risk.analyze_portfolio_stress(tk_list)
+    ctx = _base_ctx(request, "portfolio")
+    ctx.update({
+        "tickers_str": ", ".join(tk_list),
+        "pf": pf,
+        "pf_chart_json": json.dumps(pf.get("equity_chart", {})) if pf.get("count") else "{}",
+    })
+    return templates.TemplateResponse(request, "portfolio.html", ctx)
+
+
+@app.get("/api/v8/portfolio-check")
+def api_v8_portfolio_check(tickers: str = Query("NVDA,TSM,ASML.AS,TCS.NS,XOM")):
+    tk_list = [x.strip().upper() for x in (tickers or "").split(",") if x.strip()][:12]
+    return v8_risk.analyze_portfolio_stress(tk_list)
+
+
+@app.get("/api/v8/company/{ticker}/risk")
+def api_v8_company_risk(ticker: str):
+    tk_key = ticker.strip().upper()
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT id, ticker FROM companies WHERE UPPER(ticker) = ? LIMIT 1", (tk_key,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Company not found")
+    return {"ticker": str(row["ticker"]), **v8_risk.compute_company_risk_profile(int(row["id"]))}
+
+
+@app.get("/api/v8/company/{ticker}/tearsheet.md", response_class=PlainTextResponse)
+def api_v8_company_tearsheet(ticker: str):
+    md = v8_risk.build_company_tearsheet_markdown(ticker)
+    if md is None:
+        raise HTTPException(status_code=404, detail="Company not found")
+    safe_tk = re.sub(r"[^A-Za-z0-9._-]", "", ticker.strip().upper()) or "company"
+    return PlainTextResponse(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{safe_tk}_research_memo.md"'},
+    )
 
 
 @app.get("/api/v8/playbook")

@@ -198,4 +198,48 @@
   </section>
 </div>
 
+{% if rrg and rrg.sectors %}
+<section class="card" style="margin-top:24px;" aria-label="15-industry relative strength rotation">
+  <div class="section-label" style="margin-top:0;">
+    <span>Industry relative strength &amp; rotation (15 sectors vs. global median)</span>
+    <span class="tip-icon" tabindex="0" data-tip="Compares each industry's median 20D and 60D return to the 150-company global median (20D: {{ '%+.2f%%'|format(rrg.universe_median_20d_pct) }}, 60D: {{ '%+.2f%%'|format(rrg.universe_median_60d_pct) }}).">?</span>
+  </div>
+  <div class="table-wrap" style="box-shadow:none; margin-top:6px;">
+    <table class="data-table compact-table">
+      <thead>
+        <tr>
+          <th data-sortable>Industry</th>
+          <th class="num" data-sortable>Stocks</th>
+          <th class="num" data-sortable>1M (20D)</th>
+          <th class="num" data-sortable>vs Global</th>
+          <th class="num" data-sortable>3M (60D)</th>
+          <th class="num" data-sortable>vs Global</th>
+          <th data-sortable>Rotation Phase</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sc in rrg.sectors %}
+        <tr>
+          <td style="font-weight:600;">{{ sc.sector }}</td>
+          <td class="num mono muted">{{ sc.n_stocks }}</td>
+          <td class="num mono {{ 'pos' if (sc.ret_20d_pct or 0) >= 0 else 'neg' }}">{{ "%+.2f%%"|format(sc.ret_20d_pct) }}</td>
+          <td class="num mono {{ 'pos' if (sc.excess_20d_pct or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.2f%%"|format(sc.excess_20d_pct) }}</td>
+          <td class="num mono {{ 'pos' if (sc.ret_60d_pct or 0) >= 0 else 'neg' }}">{{ "%+.2f%%"|format(sc.ret_60d_pct) }}</td>
+          <td class="num mono {{ 'pos' if (sc.excess_60d_pct or 0) >= 0 else 'neg' }}">{{ "%+.2f%%"|format(sc.excess_60d_pct) }}</td>
+          <td>
+            <span class="dir-pill {% if sc.quadrant == 'LEADING' %}up{% elif sc.quadrant == 'LAGGING' %}down{% else %}mixed{% endif %}" style="font-size:10.5px;">
+              {% if sc.quadrant == 'LEADING' %}&#9650; Leading
+              {% elif sc.quadrant == 'IMPROVING' %}&#8599; Improving
+              {% elif sc.quadrant == 'WEAKENING' %}&#8600; Weakening
+              {% else %}&#9660; Lagging{% endif %}
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
 {% endblock %}
