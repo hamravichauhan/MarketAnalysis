@@ -25,6 +25,21 @@ from connectors.india_filings import is_boilerplate_filing
 from db import get_db_connection, init_db
 
 
+def _clean_trunc(text: Any, max_len: int = 90) -> str:
+    raw = " ".join(str(text or "").split()).strip()
+    if len(raw) <= max_len:
+        return raw
+    cut = raw[: max_len - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (cut if len(cut) >= max_len // 2 else raw[: max_len - 1]) + "…"
+
+
+def _no_neg_zero(val: Optional[float], digits: int = 2) -> Optional[float]:
+    if val is None:
+        return None
+    r = round(float(val), digits)
+    return 0.0 if r == 0.0 else r
+
+
 def _jlist(raw: Any) -> List[str]:
     if isinstance(raw, list):
         return [str(x).strip() for x in raw if str(x).strip()]
@@ -159,12 +174,12 @@ def build_divergence_and_ripple_radar(*, db_path: str = "", as_of_date: str = ""
             "name": str(co["name"]),
             "hub": str(co["hub"]),
             "sector": str(co["sector"]),
-            "return_1d_pct": round(r1, 2) if r1 is not None else None,
-            "return_5d_pct": round(r5, 2) if r5 is not None else None,
-            "dist_200d_pct": round(d200, 1) if d200 is not None else None,
-            "sigma": round(sigma, 2) if sigma is not None else None,
-            "news_z": round(nz, 2) if nz is not None else None,
-            "tone_7d": round(tone, 2) if tone is not None else None,
+            "return_1d_pct": _no_neg_zero(r1, 2),
+            "return_5d_pct": _no_neg_zero(r5, 2),
+            "dist_200d_pct": _no_neg_zero(d200, 1),
+            "sigma": _no_neg_zero(sigma, 2),
+            "news_z": _no_neg_zero(nz, 2),
+            "tone_7d": _no_neg_zero(tone, 2),
             "insider_buys": int(ins["P"]),
             "insider_sells": int(ins["S"]),
             "upstream": _jlist(co.get("upstream_suppliers_json")),
@@ -191,7 +206,7 @@ def build_divergence_and_ripple_radar(*, db_path: str = "", as_of_date: str = ""
                 **meta,
                 "score": round(score_pos, 1),
                 "reasons": reasons_pos,
-                "headline": str(dos["headline"])[:90] if dos else "",
+                "headline": _clean_trunc(dos["headline"], 90) if dos else "",
                 "dossier_id": int(dos["id"]) if dos else None,
             })
 
@@ -215,7 +230,7 @@ def build_divergence_and_ripple_radar(*, db_path: str = "", as_of_date: str = ""
                 **meta,
                 "score": round(score_ex, 1),
                 "reasons": reasons_ex,
-                "headline": str(dos["headline"])[:90] if dos else "",
+                "headline": _clean_trunc(dos["headline"], 90) if dos else "",
                 "dossier_id": int(dos["id"]) if dos else None,
             })
 
@@ -228,7 +243,7 @@ def build_divergence_and_ripple_radar(*, db_path: str = "", as_of_date: str = ""
                     "direction": str(dos["direction"]),
                     "mechanism": str(dos["primary_mechanism"]),
                     "confluence_score": int(dos.get("confluence_score") or 0),
-                    "headline": str(dos["headline"])[:100],
+                    "headline": _clean_trunc(dos["headline"], 100),
                     "dossier_id": int(dos["id"]),
                 })
 

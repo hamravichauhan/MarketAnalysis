@@ -82,7 +82,7 @@
     {% if vol_movers and vol_movers.movers %}
     <div class="card" style="margin:0;">
       <div class="section-label" style="margin-top:0;">
-        <span>Top unusual moves (&sigma; vs ATR)</span>
+        <span>Top unusual moves (<span style="text-transform:none;">&sigma;</span> vs ATR)</span>
         <a href="/quant" class="text-link no-print" style="font-size:11.5px; text-transform:none; letter-spacing:0;">Quant Lab &rarr;</a>
       </div>
       {% for vm in vol_movers.movers[:4] %}
@@ -96,24 +96,27 @@
   </section>
   {% endif %}
 
-  {% if daily_sim_preview and daily_sim_preview.today_basket %}
+  {% set sim_longs = (daily_sim_preview.latest_long_basket or []) if daily_sim_preview else [] %}
+  {% set sim_watch = (daily_sim_preview.latest_watch_basket or []) if daily_sim_preview else [] %}
+  {% set sim_all = sim_longs + sim_watch %}
+  {% if sim_all %}
   <section class="card" style="margin-bottom:24px; padding:14px 16px;" aria-label="Today's $100 dummy basket preview">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
       <div>
         <strong style="font-size:14px;">Today&rsquo;s $100 dummy basket</strong>
-        <span class="muted" style="font-size:12px;"> &middot; {{ daily_sim_preview.today_basket | length }} locked picks (research paper sim)</span>
+        <span class="muted" style="font-size:12px;"> &middot; {{ daily_sim_preview.latest_date }} &middot; {{ sim_longs | length }} buy / {{ sim_watch | length }} watch-out (paper sim, not advice)</span>
       </div>
       <a href="/daily-sim" class="btn sm no-print">Open Daily $100 Sim &rarr;</a>
     </div>
     <div style="display:flex; flex-wrap:wrap; gap:6px;">
-      {% for p in daily_sim_preview.today_basket[:6] %}
-      <a href="/companies/{{ p.ticker }}" class="dir-pill {{ 'up' if p.predicted_dir == 'LONG' else 'down' }}" style="font-size:11.5px; text-decoration:none;">
-        {{ '▲' if p.predicted_dir == 'LONG' else '▼' }} {{ p.ticker }}
-      </a>
-      {% endfor %}
-      {% if (daily_sim_preview.today_basket | length) > 6 %}
-      <a href="/daily-sim" class="muted" style="font-size:12px; align-self:center; padding-left:4px;">+{{ (daily_sim_preview.today_basket | length) - 6 }} more</a>
+      {% for p in sim_longs[:5] %}
+      {% if p.ticker != 'CASH' %}
+      <a href="/companies/{{ p.ticker }}" class="dir-pill up" style="font-size:11.5px; text-decoration:none;">&#9650; {{ p.ticker }}</a>
       {% endif %}
+      {% endfor %}
+      {% for p in sim_watch[:5] %}
+      <a href="/companies/{{ p.ticker }}" class="dir-pill down" style="font-size:11.5px; text-decoration:none;">&#9660; {{ p.ticker }}</a>
+      {% endfor %}
     </div>
   </section>
   {% endif %}

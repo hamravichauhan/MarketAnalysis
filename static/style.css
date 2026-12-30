@@ -148,7 +148,12 @@ a:hover { color: var(--accent); }
 .nav-links {
   display: flex; align-items: center; gap: 20px; flex-wrap: nowrap;
   overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
-  white-space: nowrap; padding: 0 2px;
+  white-space: nowrap; padding: 0 18px 0 2px;
+  -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+}
+@media (min-width: 900px) {
+  .nav-links { padding-right: 2px; -webkit-mask-image: none; mask-image: none; }
 }
 .nav-links::-webkit-scrollbar { display: none; }
 .nav-link {
@@ -523,7 +528,7 @@ a:hover { color: var(--accent); }
 }
 
 .detail-panel {
-  position: sticky; top: 112px;
+  position: sticky; top: 124px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);

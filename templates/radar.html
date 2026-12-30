@@ -63,7 +63,8 @@
         {% if r.headline %}<div class="muted" style="font-size:11.5px; margin-top:3px;">{% if r.dossier_id %}<a href="/dossiers/{{ r.dossier_id }}">{{ r.headline }}</a>{% else %}{{ r.headline }}{% endif %}</div>{% endif %}
       </div>
       <div class="mono" style="text-align:right; flex-shrink:0; font-size:12px;">
-        <div class="{{ 'pos' if (r.return_5d_pct or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.1f%%"|format(r.return_5d_pct) if r.return_5d_pct is not none else "—" }}</div>
+        {% set r5d = 0.0 if (r.return_5d_pct is not none and (r.return_5d_pct | abs) < 0.05) else r.return_5d_pct %}
+        <div class="{{ 'pos' if (r5d or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.1f%%"|format(r5d) if r5d is not none else "—" }}</div>
         <div class="muted" style="font-size:10.5px;">5D</div>
       </div>
     </div>
@@ -92,7 +93,8 @@
         {% if r.headline %}<div class="muted" style="font-size:11.5px; margin-top:3px;">{% if r.dossier_id %}<a href="/dossiers/{{ r.dossier_id }}">{{ r.headline }}</a>{% else %}{{ r.headline }}{% endif %}</div>{% endif %}
       </div>
       <div class="mono" style="text-align:right; flex-shrink:0; font-size:12px;">
-        <div class="{{ 'pos' if (r.return_5d_pct or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.1f%%"|format(r.return_5d_pct) if r.return_5d_pct is not none else "—" }}</div>
+        {% set r5d = 0.0 if (r.return_5d_pct is not none and (r.return_5d_pct | abs) < 0.05) else r.return_5d_pct %}
+        <div class="{{ 'pos' if (r5d or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.1f%%"|format(r5d) if r5d is not none else "—" }}</div>
         <div class="muted" style="font-size:10.5px;">5D</div>
       </div>
     </div>
@@ -169,7 +171,8 @@
         <div style="font-size:12.5px; margin-top:2px;"><a href="/dossiers/{{ uc.dossier_id }}">{{ uc.headline }}</a></div>
       </div>
       <div class="mono muted" style="font-size:11.5px; flex-shrink:0; text-align:right;">
-        {{ "%+.1f%%"|format(uc.return_5d_pct) if uc.return_5d_pct is not none else "—" }}<br>5D
+        {% set u5d = 0.0 if (uc.return_5d_pct is not none and (uc.return_5d_pct | abs) < 0.05) else uc.return_5d_pct %}
+        {{ "%+.1f%%"|format(u5d) if u5d is not none else "—" }}<br>5D
       </div>
     </div>
     {% endfor %}

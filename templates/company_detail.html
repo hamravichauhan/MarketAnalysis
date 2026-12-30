@@ -122,7 +122,7 @@
           <span class="muted" style="font-size:13px;">/100</span>
         </div>
       </div>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px;">
+      <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;">
         {% for pl in quality_score.pillars %}
         <div style="background:var(--surface-tint); border-radius:8px; padding:9px 11px;">
           <div class="muted" style="font-size:11px; font-weight:600;">{{ pl.name }}</div>
@@ -152,14 +152,12 @@
       <details class="clean-details" style="margin-top:8px;">
         <summary>Past calls on this stock ({{ company_track_record.rows | length }})</summary>
         <div class="table-wrap" style="margin-top:8px; box-shadow:none;">
-          <table class="data-table compact-table">
+          <table class="data-table compact-table" style="font-size:12px;">
             <thead>
               <tr>
                 <th>Date</th>
                 <th>Call</th>
-                <th>Driver / Headline</th>
-                <th class="num">Horizon</th>
-                <th class="num">Return</th>
+                <th>Driver</th>
                 <th class="num">Alpha</th>
                 <th>Result</th>
               </tr>
@@ -167,16 +165,17 @@
             <tbody>
               {% for cr in company_track_record.rows %}
               <tr>
-                <td class="mono muted" style="font-size:11.5px; white-space:nowrap;">{{ (cr.locked_at or '')[:10] }}</td>
-                <td><span class="dir-pill {{ 'up' if cr.direction == 'TAILWIND' else ('down' if cr.direction == 'HEADWIND' else 'mixed') }}" style="font-size:10.5px;">{{ cr.direction | human_dir }}</span></td>
-                <td style="font-size:12px; max-width:260px;">
-                  <strong>{{ cr.primary_mechanism | human_mech }}</strong>
-                  {% if cr.headline %}<div class="muted" style="font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ cr.headline }}</div>{% endif %}
+                <td class="mono muted" style="font-size:11px; white-space:nowrap;">{{ (cr.locked_at or '')[:10] }}</td>
+                <td style="white-space:nowrap;"><span class="dir-pill {{ 'up' if cr.direction == 'TAILWIND' else ('down' if cr.direction == 'HEADWIND' else 'mixed') }}" style="font-size:10.5px;">{{ cr.direction | human_dir }}</span></td>
+                <td style="font-size:11.5px; max-width:210px;">
+                  <strong>{{ cr.primary_mechanism | human_mech }}</strong>{% if cr.horizon_days %} <span class="muted mono" style="font-size:10.5px;">&middot; {{ cr.horizon_days }}D</span>{% endif %}
+                  {% if cr.headline %}<div class="muted" style="font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ cr.headline }}</div>{% endif %}
                 </td>
-                <td class="num mono muted" style="font-size:11.5px;">{% if cr.horizon_days %}{{ cr.horizon_days }}D{% else %}&mdash;{% endif %}</td>
-                <td class="num mono {{ 'pos' if (cr.stock_return_pct or 0) >= 0 else 'neg' }}" style="font-size:11.5px;">{{ "%+.2f%%"|format(cr.stock_return_pct) if cr.stock_return_pct is not none else "—" }}</td>
-                <td class="num mono {{ 'pos' if (cr.excess_alpha_pct or 0) >= 0 else 'neg' }}" style="font-size:11.5px;">{{ "%+.2f%%"|format(cr.excess_alpha_pct) if cr.excess_alpha_pct is not none else "—" }}</td>
-                <td>
+                <td class="num mono" style="font-size:11px; white-space:nowrap;">
+                  {% if cr.excess_alpha_pct is not none %}<strong class="{{ 'pos' if cr.excess_alpha_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(cr.excess_alpha_pct) }}</strong>{% else %}&mdash;{% endif %}
+                  {% if cr.stock_return_pct is not none %}<div class="muted" style="font-size:10px;">stk {{ "%+.1f%%"|format(cr.stock_return_pct) }}</div>{% endif %}
+                </td>
+                <td style="white-space:nowrap;">
                   {% if cr.hit_bool is none %}<span class="muted" style="font-size:11px;">Pending</span>
                   {% elif cr.hit_bool == 1 %}<span class="dir-pill up" style="font-size:10.5px;">&#10003; Right</span>
                   {% else %}<span class="dir-pill down" style="font-size:10.5px;">&#10007; Miss</span>{% endif %}
@@ -420,8 +419,9 @@
             <div class="muted" style="font-size:12px;">N={{ an.n_events }} past cases{% if an.hit_rate_5d_pct is not none %} &middot; {{ "%.0f%%"|format(an.hit_rate_5d_pct) }} direction match{% endif %}</div>
           </div>
           {% if an.avg_alpha_5d is not none %}
+          {% set a5 = 0.0 if (an.avg_alpha_5d | abs) < 0.05 else an.avg_alpha_5d %}
           <span class="dir-pill {{ an.tone }}" style="font-size:12px;">
-            {{ '▲' if an.avg_alpha_5d > 0 else ('▼' if an.avg_alpha_5d < 0 else '•') }} {{ "%+.1f%%"|format(an.avg_alpha_5d) }} 1W
+            {{ '▲' if a5 > 0 else ('▼' if a5 < 0 else '•') }} {{ "%+.1f%%"|format(a5) }} 1W
           </span>
           {% else %}
           <span class="muted">—</span>
