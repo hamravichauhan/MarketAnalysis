@@ -92,6 +92,7 @@
       {% elif active_section == 'markets' %}
       <nav class="nav-links" aria-label="Markets section">
         <a href="/macro" class="nav-link {% if active_subnav == 'macro' %}active{% endif %}" {% if active_subnav == 'macro' %}aria-current="page"{% endif %}>Global markets</a>
+        <a href="/radar" class="nav-link {% if active_subnav == 'radar' %}active{% endif %}" {% if active_subnav == 'radar' %}aria-current="page"{% endif %}>Radar</a>
         <a href="/compare?view=sectors" class="nav-link {% if active_subnav == 'compare_sectors' %}active{% endif %}" {% if active_subnav == 'compare_sectors' %}aria-current="page"{% endif %}>Industries &amp; regions</a>
         <a href="/playground?tab=heatmap" class="nav-link {% if active_subnav == 'playground_heatmap' %}active{% endif %}" {% if active_subnav == 'playground_heatmap' %}aria-current="page"{% endif %}>Heat grid</a>
       </nav>

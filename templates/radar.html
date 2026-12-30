@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Divergence &amp; Ripple Radar — Causal Lab{% endblock %}
+{% block content %}
+
+<section class="today-head" style="padding-bottom:14px; margin-bottom:16px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">{{ radar.as_of_date }} &middot; 150 companies &middot; 100% verified stored data</p>
+      <h1 class="today-title" style="margin-bottom:4px;">Divergence &amp; ripple radar</h1>
+      <p class="muted" style="margin:0; font-size:14.5px;">Where price, news, executive trades, and supply-chain peers disagree right now &mdash; purely analytical, never financial advice.</p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <a href="/screener" class="btn sm">Screener (150)</a>
+      <a href="/quant" class="btn sm">Quant Lab</a>
+    </div>
+  </div>
+</section>
+
+<section class="metric-strip" style="margin-bottom:22px;">
+  <div class="metric-cell">
+    <div class="metric-lbl">Positive divergence</div>
+    <div class="metric-val pos">{{ radar.counts.positive_divergence }}</div>
+    <div class="metric-sub">Insiders buying or price resilient</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Exhaustion / caution</div>
+    <div class="metric-val neg">{{ radar.counts.exhaustion }}</div>
+    <div class="metric-sub">Priced-in, selling, or fading news</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Fresh unpriced news</div>
+    <div class="metric-val">{{ radar.counts.unpriced_catalysts }}</div>
+    <div class="metric-sub">Strong catalyst, quiet 5D price</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Supply-chain lags</div>
+    <div class="metric-val">{{ radar.counts.supply_ripples }}</div>
+    <div class="metric-sub">Leader jumped, peer stayed flat</div>
+  </div>
+</section>
+
+<!-- 1. TWO-COLUMN DIVERGENCE DESK -->
+<div class="grid-equal-2" style="gap:18px; margin-bottom:26px;">
+  <section class="card" style="margin:0;">
+    <div class="section-label" style="margin-top:0;">
+      <span>Stealth accumulation / positive divergence</span>
+      <span class="tip-icon" tabindex="0" data-tip="Companies where open-market executives are buying on pullbacks, OR pure stock price strength diverges above cautious news tone.">?</span>
+    </div>
+    {% if not radar.positive_divergence %}
+    <p class="muted" style="font-size:13.5px; margin:8px 0 0;">No positive divergences flagged today.</p>
+    {% else %}
+    {% for r in radar.positive_divergence[:8] %}
+    <div style="padding:10px 0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:10px; align-items:flex-start;">
+      <div style="min-width:0;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <a href="/companies/{{ r.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ r.ticker }}</a>
+          <span class="muted" style="font-size:11.5px;">{{ r.name }} &middot; {{ r.hub | human_hub }}</span>
+        </div>
+        <div style="font-size:12.5px; margin-top:3px;">
+          {% for rsn in r.reasons %}<span class="dir-pill up" style="font-size:10.5px; margin-right:4px; margin-bottom:2px;">{{ rsn }}</span>{% endfor %}
+        </div>
+        {% if r.headline %}<div class="muted" style="font-size:11.5px; margin-top:3px;">{% if r.dossier_id %}<a href="/dossiers/{{ r.dossier_id }}">{{ r.headline }}</a>{% else %}{{ r.headline }}{% endif %}</div>{% endif %}
+      </div>
+      <div class="mono" style="text-align:right; flex-shrink:0; font-size:12px;">
+        <div class="{{ 'pos' if (r.return_5d_pct or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.1f%%"|format(r.return_5d_pct) if r.return_5d_pct is not none else "—" }}</div>
+        <div class="muted" style="font-size:10.5px;">5D</div>
+      </div>
+    </div>
+    {% endfor %}
+    {% endif %}
+  </section>
+
+  <section class="card" style="margin:0;">
+    <div class="section-label" style="margin-top:0;">
+      <span>Exhaustion / caution flags</span>
+      <span class="tip-icon" tabindex="0" data-tip="Upbeat headlines paired with already-priced-in moves, heavy executive selling, weak 200D trend, or negative price surprise.">?</span>
+    </div>
+    {% if not radar.exhaustion %}
+    <p class="muted" style="font-size:13.5px; margin:8px 0 0;">No exhaustion warnings flagged today.</p>
+    {% else %}
+    {% for r in radar.exhaustion[:8] %}
+    <div style="padding:10px 0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:10px; align-items:flex-start;">
+      <div style="min-width:0;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <a href="/companies/{{ r.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ r.ticker }}</a>
+          <span class="muted" style="font-size:11.5px;">{{ r.name }} &middot; {{ r.hub | human_hub }}</span>
+        </div>
+        <div style="font-size:12.5px; margin-top:3px;">
+          {% for rsn in r.reasons %}<span class="dir-pill down" style="font-size:10.5px; margin-right:4px; margin-bottom:2px;">{{ rsn }}</span>{% endfor %}
+        </div>
+        {% if r.headline %}<div class="muted" style="font-size:11.5px; margin-top:3px;">{% if r.dossier_id %}<a href="/dossiers/{{ r.dossier_id }}">{{ r.headline }}</a>{% else %}{{ r.headline }}{% endif %}</div>{% endif %}
+      </div>
+      <div class="mono" style="text-align:right; flex-shrink:0; font-size:12px;">
+        <div class="{{ 'pos' if (r.return_5d_pct or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.1f%%"|format(r.return_5d_pct) if r.return_5d_pct is not none else "—" }}</div>
+        <div class="muted" style="font-size:10.5px;">5D</div>
+      </div>
+    </div>
+    {% endfor %}
+    {% endif %}
+  </section>
+</div>
+
+<!-- 2. SUPPLY-CHAIN LEAD-LAG RIPPLES -->
+<section class="card" style="margin-bottom:26px;" aria-label="Supply-chain lead-lag ripples">
+  <div class="section-label" style="margin-top:0;">
+    <span>Supply-chain lead-lag watch</span>
+    <span class="tip-icon" tabindex="0" data-tip="A verified supplier or customer moved beyond 1.1x normal swing (or 4.5% over 5D) while the connected peer stayed quiet (<=0.75x normal).">?</span>
+  </div>
+  {% if not radar.supply_ripples %}
+  <p class="muted" style="font-size:13.5px; margin:8px 0 0;">No large supplier/customer divergence pairs in the latest session.</p>
+  {% else %}
+  <div class="table-wrap" style="box-shadow:none; margin-top:6px;">
+    <table class="data-table compact-table">
+      <thead>
+        <tr>
+          <th data-sortable>Mover (Leader)</th>
+          <th class="num" data-sortable>Leader 1D / &sigma;</th>
+          <th>Link</th>
+          <th data-sortable>Quiet Peer</th>
+          <th class="num" data-sortable>Peer 1D / &sigma;</th>
+          <th class="num" data-sortable>Gap (&sigma;)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rp in radar.supply_ripples %}
+        <tr>
+          <td data-sort="{{ rp.leader_ticker }}">
+            <a href="/companies/{{ rp.leader_ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ rp.leader_ticker }}</a>
+            <div class="muted" style="font-size:11px;">{{ rp.leader_name }}</div>
+          </td>
+          <td class="num mono" data-sort="{{ rp.leader_sigma or 0 }}">
+            <span class="{{ 'pos' if (rp.leader_1d_pct or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.2f%%"|format(rp.leader_1d_pct) if rp.leader_1d_pct is not none else "—" }}</span>
+            <span class="muted" style="font-size:11px;">({{ "%+.2f"|format(rp.leader_sigma) if rp.leader_sigma is not none else "—" }}&sigma;)</span>
+          </td>
+          <td class="muted" style="font-size:12px;">&rarr; {{ rp.relation }}</td>
+          <td data-sort="{{ rp.peer_ticker }}">
+            <a href="/companies/{{ rp.peer_ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ rp.peer_ticker }}</a>
+            <div class="muted" style="font-size:11px;">{{ rp.peer_name }}</div>
+          </td>
+          <td class="num mono" data-sort="{{ rp.peer_sigma or 0 }}">
+            <span class="{{ 'pos' if (rp.peer_1d_pct or 0) >= 0 else 'neg' }}">{{ "%+.2f%%"|format(rp.peer_1d_pct) if rp.peer_1d_pct is not none else "—" }}</span>
+            <span class="muted" style="font-size:11px;">({{ "%+.2f"|format(rp.peer_sigma) if rp.peer_sigma is not none else "—" }}&sigma;)</span>
+          </td>
+          <td class="num mono" data-sort="{{ rp.divergence_gap }}"><strong>{{ "%.2f"|format(rp.divergence_gap) }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<!-- 3. FRESH UNPRICED CATALYSTS & UPCOMING EARNINGS -->
+<div class="grid-equal-2" style="gap:18px;">
+  <section class="card" style="margin:0;">
+    <div class="section-label" style="margin-top:0;"><span>Fresh unpriced catalysts</span></div>
+    {% if not radar.unpriced_catalysts %}
+    <p class="muted" style="font-size:13.5px; margin:8px 0 0;">No quiet high-confluence fresh catalysts right now.</p>
+    {% else %}
+    {% for uc in radar.unpriced_catalysts[:8] %}
+    <div style="padding:9px 0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:10px;">
+      <div style="min-width:0;">
+        <div style="display:flex; align-items:center; gap:6px;">
+          <a href="/companies/{{ uc.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ uc.ticker }}</a>
+          <span class="dir-pill {{ 'up' if uc.direction == 'TAILWIND' else ('down' if uc.direction == 'HEADWIND' else 'mixed') }}" style="font-size:10.5px;">{{ uc.direction | human_dir }}</span>
+          <span class="muted mono" style="font-size:10.5px;">Score {{ uc.confluence_score }}</span>
+        </div>
+        <div style="font-size:12.5px; margin-top:2px;"><a href="/dossiers/{{ uc.dossier_id }}">{{ uc.headline }}</a></div>
+      </div>
+      <div class="mono muted" style="font-size:11.5px; flex-shrink:0; text-align:right;">
+        {{ "%+.1f%%"|format(uc.return_5d_pct) if uc.return_5d_pct is not none else "—" }}<br>5D
+      </div>
+    </div>
+    {% endfor %}
+    {% endif %}
+  </section>
+
+  <section class="card" style="margin:0;">
+    <div class="section-label" style="margin-top:0;"><span>Upcoming earnings calendar (45D)</span></div>
+    {% if not radar.upcoming_earnings %}
+    <p class="muted" style="font-size:13.5px; margin:8px 0 0;">No upcoming earnings filings loaded for the next 45 days.</p>
+    {% else %}
+    {% for ec in radar.upcoming_earnings[:12] %}
+    <div style="padding:8px 0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:12.5px;">
+      <div>
+        <a href="/companies/{{ ec.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ ec.ticker }}</a>
+        <span class="muted"> &middot; {{ ec.name }}</span>
+        {% if ec.fiscal_quarter %}<div class="muted" style="font-size:11px;">{{ ec.fiscal_quarter }}</div>{% endif %}
+      </div>
+      <span class="mono" style="font-weight:600; white-space:nowrap;">{{ ec.earnings_date }}</span>
+    </div>
+    {% endfor %}
+    {% endif %}
+  </section>
+</div>
+
+{% endblock %}

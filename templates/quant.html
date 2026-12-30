@@ -392,6 +392,52 @@
   </div>
 </div>
 
+{% if playbook and playbook.regimes %}
+<section class="card" style="margin-top:26px;" aria-label="5-year empirical regime playbook">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+    <div>
+      <div class="section-label" style="margin:0 0 4px;"><span>5-Year VIX regime playbook</span></div>
+      <p class="muted" style="font-size:13px; margin:0;">
+        Empirical forward <strong>{{ playbook.horizon_days }}-day</strong> median return &amp; win rate across {{ playbook.total_samples | fmt_num }} historical snapshots (VIX now <strong>{{ playbook.latest_vix }}</strong>). Historical base rates only &mdash; not a guarantee.
+      </p>
+    </div>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <a href="/quant?hz=5" class="chip {% if playbook.horizon_days == 5 %}active{% endif %}">5D</a>
+      <a href="/quant?hz=20" class="chip {% if playbook.horizon_days == 20 %}active{% endif %}">20D</a>
+      <a href="/quant?hz=60" class="chip {% if playbook.horizon_days == 60 %}active{% endif %}">60D</a>
+      <a href="/radar" class="btn sm" style="margin-left:6px;">Open Radar &rarr;</a>
+    </div>
+  </div>
+
+  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:14px;">
+    {% for rg in playbook.regimes %}
+    <div style="border:1px solid {% if rg.is_active %}var(--accent){% else %}var(--line){% endif %}; border-radius:10px; padding:12px 14px; background:{% if rg.is_active %}var(--surface-tint){% else %}transparent{% endif %};">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="font-size:13.5px;">{{ rg.label }}</strong>
+        {% if rg.is_active %}<span class="dir-pill up" style="font-size:10.5px;">Active now</span>{% endif %}
+      </div>
+      <div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase; margin-bottom:4px;">By Hub (Median {{ playbook.horizon_days }}D)</div>
+      {% for h in rg.hubs %}
+      <div style="display:flex; justify-content:space-between; font-size:12px; padding:3px 0; border-bottom:1px solid var(--line);">
+        <span>{{ h.label | human_hub }}</span>
+        <span class="mono"><strong class="{{ 'pos' if h.median_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(h.median_pct) }}</strong> <span class="muted">({{ "%.0f%%"|format(h.win_rate_pct) }}, N={{ h.n }})</span></span>
+      </div>
+      {% endfor %}
+      {% if rg.sectors %}
+      <div class="muted" style="font-size:11px; font-weight:700; text-transform:uppercase; margin:10px 0 4px;">Top 3 / Bottom 2 Industries</div>
+      {% for sc in (rg.sectors[:3] + rg.sectors[-2:]) %}
+      <div style="display:flex; justify-content:space-between; font-size:11.5px; padding:2.5px 0;">
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:150px;">{{ sc.label }}</span>
+        <span class="mono {{ 'pos' if sc.median_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(sc.median_pct) }}</span>
+      </div>
+      {% endfor %}
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 <script>
 (function () {
   var btns = document.querySelectorAll('.js-qhub');

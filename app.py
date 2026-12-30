@@ -48,6 +48,7 @@ from local_models import get_space_role, model_ram_budget_report
 import quant_engine
 import daily_sim
 import v8_analytics
+import v8_intel
 import semantic_index
 from playground import (
     build_company_event_pins,
@@ -652,10 +653,10 @@ def _resolve_nav_section(request: Request, active_nav: str) -> Tuple[str, str]:
 
     if active_nav in ("desk", "briefing", "daily_sim"):
         return "today", active_nav
-    if active_nav in ("companies", "dossiers", "filings"):
+    if active_nav in ("companies", "dossiers", "filings", "screener"):
         return "companies", active_nav
-    if active_nav == "macro":
-        return "markets", "macro"
+    if active_nav in ("macro", "radar"):
+        return "markets", active_nav
     if active_nav in ("dataset", "quant"):
         return "explore", active_nav
     if active_nav in ("scorecard", "proof", "lab", "sources", "methodology"):
@@ -2577,14 +2578,35 @@ def api_companies(hub: str = Query(""), sector: str = Query("")):
 
 
 @app.get("/quant", response_class=HTMLResponse)
-def quant_lab_page(request: Request, corr_window: int = Query(90)):
+def quant_lab_page(request: Request, corr_window: int = Query(90), hz: int = Query(20)):
     win = corr_window if corr_window in (30, 90, 252) else 90
+    hz_val = hz if hz in (5, 20, 60) else 20
     quant_data = mem_cached("quant_lab_overview", 120.0, lambda: quant_engine.build_quant_lab_overview())
     corr_matrix = mem_cached(f"v8_corr_matrix:{win}", 120.0, lambda: v8_analytics.build_cross_asset_correlation_matrix(window=win))
     vol_movers = mem_cached("v8_vol_movers_12", 120.0, lambda: v8_analytics.build_volatility_adjusted_movers(limit=12))
+    playbook = mem_cached(f"v8_regime_playbook:{hz_val}", 300.0, lambda: v8_intel.build_regime_playbook(horizon_days=hz_val))
     ctx = _base_ctx(request, "quant")
-    ctx.update({"quant": quant_data, "corr_matrix": corr_matrix, "vol_movers": vol_movers})
+    ctx.update({"quant": quant_data, "corr_matrix": corr_matrix, "vol_movers": vol_movers, "playbook": playbook})
     return templates.TemplateResponse(request, "quant.html", ctx)
+
+
+@app.get("/radar", response_class=HTMLResponse)
+def radar_page(request: Request):
+    radar = mem_cached("v8_radar", 120.0, v8_intel.build_divergence_and_ripple_radar)
+    ctx = _base_ctx(request, "radar")
+    ctx.update({"radar": radar})
+    return templates.TemplateResponse(request, "radar.html", ctx)
+
+
+@app.get("/api/v8/radar")
+def api_v8_radar():
+    return mem_cached("v8_radar", 120.0, v8_intel.build_divergence_and_ripple_radar)
+
+
+@app.get("/api/v8/playbook")
+def api_v8_playbook(hz: int = Query(20)):
+    hz_val = hz if hz in (5, 20, 60) else 20
+    return mem_cached(f"v8_regime_playbook:{hz_val}", 300.0, lambda: v8_intel.build_regime_playbook(horizon_days=hz_val))
 
 
 @app.get("/api/v8/correlation-matrix")
