@@ -2560,6 +2560,44 @@ def api_daily_sim_csv():
     )
 
 
+@app.get("/api/v1/daily-sim/custom-list")
+def api_daily_sim_custom_get():
+    return {"watchlist": daily_sim.get_custom_watchlist(), "max_custom": daily_sim.MAX_CUSTOM_COMPANIES}
+
+
+@app.post("/api/v1/daily-sim/custom-list")
+async def api_daily_sim_custom_add(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    tickers: List[str] = []
+    if isinstance(body, dict):
+        if isinstance(body.get("tickers"), list):
+            tickers = [str(x) for x in body["tickers"][:20]]
+        elif body.get("ticker"):
+            tickers = [str(body["ticker"])]
+    if not tickers:
+        raise HTTPException(status_code=400, detail="Provide ticker or tickers[]")
+    res = daily_sim.add_custom_watchlist_tickers(tickers)
+    clear_mem_cache()
+    return res
+
+
+@app.post("/api/v1/daily-sim/custom-list/remove")
+async def api_daily_sim_custom_remove(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    tk = str((body or {}).get("ticker") or "").strip().upper()
+    if not tk:
+        raise HTTPException(status_code=400, detail="Provide ticker")
+    res = daily_sim.remove_custom_watchlist_ticker(tk)
+    clear_mem_cache()
+    return res
+
+
 @app.get("/api/v1/quant/overview")
 def api_quant_overview():
     return mem_cached("quant_lab_overview", 120.0, lambda: quant_engine.build_quant_lab_overview())

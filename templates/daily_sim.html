@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}Daily $100 Sim — Multi-Company Dummy Basket &amp; Saved Log — Causal Lab{% endblock %}
+{% block title %}Daily $100 Sim — Multi-Company Basket &amp; My Daily Picks — Causal Lab{% endblock %}
 {% block content %}
 
 <section class="today-head">
@@ -8,7 +8,7 @@
     <div>
       <h1>Daily $100 sim</h1>
       <p class="today-answer" style="margin-bottom:0;">
-        Today's diversified <strong>Top {{ sim.summary.long_count_today or 5 }} Likely Up</strong> and <strong>Top {{ sim.summary.watch_count_today or 5 }} Watch Out</strong> dummy-money picks across {{ sim.summary.hubs_count_today or 1 }} global market{{ 's' if (sim.summary.hubs_count_today or 1) != 1 else '' }} &mdash; locked before the next session opens, then auto-checked against real closes.
+        Track <strong>your own selected companies</strong> every day alongside our globally-balanced <strong>Top {{ sim.summary.long_count_today or 5 }} Likely Up</strong> &amp; <strong>Top {{ sim.summary.watch_count_today or 5 }} Watch Out</strong> basket &mdash; locked before the next session and graded at <strong>1D, 5D &amp; 20D</strong>.
         <span class="muted">Paper test only &mdash; not financial advice.</span>
       </p>
     </div>
@@ -22,6 +22,7 @@
         <button type="button" class="chip active js-mode-btn" data-mode="split">Split evenly</button>
         <button type="button" class="chip js-mode-btn" data-mode="each">Per stock</button>
       </div>
+      <button type="button" class="btn sm ghost" id="copyBasketBtn">Copy basket</button>
       <a href="/api/v1/daily-sim/export.csv" class="btn sm ghost" download="daily_100_sim_log.csv">Download CSV</a>
     </div>
   </div>
@@ -37,10 +38,96 @@
   </div>
 </section>
 
-<!-- 0. AT-A-GLANCE KPI STRIP -->
-<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin:16px 0 20px;">
+<!-- 0. USER-SELECTED DAILY TRACKED COMPANIES -->
+<div class="section-label" style="margin-top:14px;">
+  <span>My daily tracked companies (analyze &amp; predict next day automatically)</span>
+  <span class="tip-icon" tabindex="0" data-tip="Pick up to {{ sim.max_custom }} companies from our 150-stock universe. We save your list, immediately analyze tomorrow's outlook, and log immutable 1D / 5D / 20D results every trading day.">?</span>
+</div>
+
+<div class="card" style="margin-bottom:22px;">
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <input id="customTickerInput" list="allCompaniesList" type="text" placeholder="Add company (e.g. NVDA, TCS.NS, TSM, ASML.AS)" autocomplete="off"
+      style="flex:1; min-width:220px; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:13.5px;">
+    <datalist id="allCompaniesList">
+      {% for co in sim.company_options %}
+      <option value="{{ co.ticker }}">{{ co.name }} ({{ co.hub | human_hub }})</option>
+      {% endfor %}
+    </datalist>
+    <button type="button" class="btn sm" id="addCustomBtn">+ Track daily</button>
+    <button type="button" class="btn sm ghost" id="importStarredBtn" title="Load your starred Watchlist companies">&#9733; Load my Watchlist</button>
+  </div>
+  <div id="customMsg" class="muted" style="font-size:12px; margin-top:6px;" aria-live="polite">
+    {{ sim.custom_watchlist | length }} of {{ sim.max_custom }} tracked. Picks lock automatically before the next close and save permanently.
+  </div>
+
+  {% if sim.custom_watchlist %}
+  <div class="tag-row" style="margin-top:10px;">
+    {% for cw in sim.custom_watchlist %}
+    <span class="chip" style="display:inline-flex; align-items:center; gap:6px;">
+      <a href="/companies/{{ cw.ticker }}" class="mono" style="font-weight:700;">{{ cw.ticker }}</a>
+      <button type="button" class="js-remove-custom" data-ticker="{{ cw.ticker }}" aria-label="Stop tracking {{ cw.ticker }}"
+        style="border:none; background:none; color:var(--text-muted); cursor:pointer; font-size:14px; line-height:1; padding:0;">&times;</button>
+    </span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if sim.custom_active_cards %}
+  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(265px, 1fr)); gap:12px; margin-top:14px;">
+    {% for cp in sim.custom_active_cards %}
+    <article class="card" style="margin:0; padding:12px 14px; background:var(--surface-tint); border-top:3px solid {{ 'var(--up)' if cp.direction == 'TAILWIND' else ('var(--down)' if cp.direction == 'HEADWIND' else 'var(--border)') }};">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <div>
+          <span class="dir-pill {{ 'up' if cp.direction == 'TAILWIND' else ('down' if cp.direction == 'HEADWIND' else 'mixed') }}" style="font-size:10.5px; padding:1px 7px;">
+            {% if cp.direction == 'TAILWIND' %}&#9650; Likely up
+            {% elif cp.direction == 'HEADWIND' %}&#9660; Likely pressure
+            {% else %}&#9670; Mixed / quiet{% endif %}
+          </span>
+          <div style="margin-top:5px; font-weight:700; font-size:16px;">
+            <a href="/companies/{{ cp.ticker }}" style="text-decoration:underline;">{{ cp.ticker }}</a>
+            <span class="muted" style="font-size:11.5px; font-weight:500;">{{ cp.hub | human_hub }}</span>
+          </div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:12px; font-weight:700;">{{ cp.confidence_label }}</div>
+          <div class="mono muted" style="font-size:10.5px;">{{ "%.0f"|format(cp.confidence_score) }}/100</div>
+        </div>
+      </div>
+      <div class="mono muted" style="font-size:11.5px; margin:7px 0 6px;">
+        Close {{ cp.entry_price | fmt_num(2) }} {{ cp.currency }} &middot; 1D range <span class="js-pick-range" data-lo="{{ cp.predicted_low_usd or 100 }}" data-hi="{{ cp.predicted_high_usd or 100 }}">${{ "%.2f"|format(cp.predicted_low_usd or 100) }}&ndash;${{ "%.2f"|format(cp.predicted_high_usd or 100) }}</span>
+      </div>
+      <p style="font-size:12.5px; line-height:1.4; margin:0 0 6px;">{{ cp.reason_summary }}</p>
+      <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted); padding-top:6px; border-top:1px solid var(--border);">
+        <span>For {{ cp.target_date }}</span>
+        <span>
+          {% if cp.status == 'GRADED' %}
+          <strong class="{{ 'pos' if (cp.actual_return_pct or 0) >= 0 else 'neg' }}">1D {{ "%+.2f%%"|format(cp.actual_return_pct) }}</strong>
+          {% else %}Pending{% endif %}
+          {% if cp.ret_5d_pct is not none %} &middot; 5D {{ "%+.2f%%"|format(cp.ret_5d_pct) }}{% endif %}
+        </span>
+      </div>
+      {% if cp.counter_thesis or cp.analog_note or cp.evidence %}
+      <details style="margin-top:6px; font-size:11.5px;">
+        <summary style="cursor:pointer; color:var(--accent); font-weight:600;">Details &#9662;</summary>
+        {% if cp.evidence %}
+        <ul style="margin:6px 0 4px; padding-left:16px; color:var(--text-muted);">
+          {% for ev in cp.evidence %}<li>{{ ev }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% if cp.analog_note %}<div style="margin-top:4px; color:var(--text);"><strong>Context:</strong> {{ cp.analog_note }}</div>{% endif %}
+        {% if cp.counter_thesis %}<div style="margin-top:4px; color:var(--text-muted);"><strong>What could prove this wrong:</strong> {{ cp.counter_thesis }}</div>{% endif %}
+      </details>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<!-- 1. KPI STRIP + TOP PICK BY REGION -->
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:16px;">
   <div class="card" style="margin:0; padding:14px;">
-    <div class="muted" style="font-size:11.5px;">Companies picked today</div>
+    <div class="muted" style="font-size:11.5px;">Daily basket picks</div>
     <div class="mono" style="font-size:22px; font-weight:700; margin-top:3px;">{{ sim.summary.total_picks_today }}</div>
     <div class="muted" style="font-size:11.5px;">{{ sim.summary.long_count_today }} up &middot; {{ sim.summary.watch_count_today }} watch out</div>
   </div>
@@ -50,23 +137,39 @@
     <div class="muted" id="kpiAllocNote" style="font-size:11.5px;">$100 split across {{ sim.summary.long_count_today or 1 }} picks</div>
   </div>
   <div class="card" style="margin:0; padding:14px;">
-    <div class="muted" style="font-size:11.5px;">Days logged / Hit rate</div>
+    <div class="muted" style="font-size:11.5px;">1D Hit rate (settled)</div>
     <div class="mono" style="font-size:22px; font-weight:700; margin-top:3px;">
       {% if sim.summary.hit_rate_pct is not none %}{{ "%.0f%%"|format(sim.summary.hit_rate_pct) }}{% else %}&mdash;{% endif %}
     </div>
-    <div class="muted" style="font-size:11.5px;">{{ sim.summary.total_days }} day{{ 's' if sim.summary.total_days != 1 else '' }} &middot; {{ sim.summary.hits }} right / {{ sim.summary.misses }} miss (N={{ sim.summary.settled_picks }})</div>
+    <div class="muted" style="font-size:11.5px;">{{ sim.summary.hits }} right / {{ sim.summary.misses }} miss (N={{ sim.summary.settled_picks }})</div>
   </div>
   <div class="card" style="margin:0; padding:14px;">
     <div class="muted" style="font-size:11.5px;">Compounded <span class="js-total-lbl">$100</span></div>
     <div class="mono js-comp-val" data-val="{{ sim.summary.compounded_value_usd }}" style="font-size:22px; font-weight:700; margin-top:3px;">${{ "%.2f"|format(sim.summary.compounded_value_usd) }}</div>
-    <div class="muted mono" style="font-size:11.5px;">vs. <span class="js-comp-val" data-val="{{ sim.summary.bench_value_usd }}">${{ "%.2f"|format(sim.summary.bench_value_usd) }}</span> index</div>
+    <div class="muted mono" style="font-size:11px;">vs. <span class="js-comp-val" data-val="{{ sim.summary.bench_value_usd }}">${{ "%.2f"|format(sim.summary.bench_value_usd) }}</span> index</div>
   </div>
 </div>
 
-<!-- 1. TOMORROW'S LIKELY-UP DUMMY BASKET (TOP 5 DIVERSIFIED) -->
+{% if sim.per_hub_top %}
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:20px;">
+  {% for h in sim.per_hub_top %}
+  <div class="card" style="margin:0; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+    <div>
+      <div class="muted" style="font-size:10.5px; text-transform:uppercase; font-weight:700;">#1 {{ h.label }}</div>
+      <a href="/companies/{{ h.pick.ticker }}" class="mono" style="font-weight:700; font-size:14px; text-decoration:underline;">{{ h.pick.ticker }}</a>
+    </div>
+    <span class="dir-pill {{ 'up' if h.pick.direction == 'TAILWIND' else 'down' }}" style="font-size:10.5px;">
+      {{ '▲ Up' if h.pick.direction == 'TAILWIND' else '▼ Watch' }}
+    </span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- 2. TOMORROW'S LIKELY-UP DUMMY BASKET -->
 <div class="section-label">
   <span>Likely up tomorrow &mdash; top {{ sim.summary.long_count_today or 5 }} diversified dummy buys</span>
-  <span class="tip-icon" tabindex="0" data-tip="Ranked from non-boilerplate dossiers, multi-layer confluence, FinBERT 7D tone, priced-in check, and earnings-week risk. Max 2 companies per industry to stay diversified. Locked before market close.">?</span>
+  <span class="tip-icon" tabindex="0" data-tip="Starting on new lock dates, max 2 picks per hub &amp; max 2 per sector keep the basket globally balanced.">?</span>
 </div>
 
 <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:14px; margin-bottom:22px;">
@@ -78,7 +181,7 @@
       <p class="muted" style="margin:0; font-size:14px;">{{ p.reason_summary }}</p>
     </article>
     {% else %}
-    <article class="card js-pick-card" data-hub="{{ p.hub }}" style="margin:0; display:flex; flex-direction:column; gap:10px; border-top:3px solid var(--up);">
+    <article class="card js-pick-card" data-hub="{{ p.hub }}" style="margin:0; display:flex; flex-direction:column; gap:9px; border-top:3px solid var(--up);">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
         <div>
           <span class="dir-pill up" style="font-size:11px; padding:2px 7px;">#{{ p.rank_num or loop.index }} &middot; &#9650; Likely up</span>
@@ -109,6 +212,18 @@
 
       <p style="font-size:13px; line-height:1.45; margin:0; flex:1;">{{ p.reason_summary }}</p>
 
+      <details style="font-size:12px;">
+        <summary style="cursor:pointer; color:var(--accent); font-weight:600;">Details &amp; what could go wrong &#9662;</summary>
+        {% if p.evidence %}
+        <ul style="margin:6px 0 4px; padding-left:16px; color:var(--text-muted); display:flex; flex-direction:column; gap:2px;">
+          {% for ev in p.evidence %}<li>{{ ev }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% if p.analog_note %}<div style="margin-top:4px;"><strong>5Y context:</strong> {{ p.analog_note }}</div>{% endif %}
+        {% if p.counter_thesis %}<div style="margin-top:4px; color:var(--text-muted);"><strong>Counter-thesis:</strong> {{ p.counter_thesis }}</div>{% endif %}
+        <div style="margin-top:6px;"><a href="/companies/{{ p.ticker }}" style="text-decoration:underline;">Open full {{ p.ticker }} analysis &rarr;</a></div>
+      </details>
+
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; padding-top:8px; border-top:1px solid var(--border); font-size:11px;">
         <span>
           {% if p.status == 'GRADED' %}
@@ -128,7 +243,7 @@
   {% endfor %}
 </div>
 
-<!-- 2. WATCH OUT (LIKELY PRESSURE) + SIGNAL STRENGTH CHART -->
+<!-- 3. WATCH OUT + FULL STRENGTH CHART -->
 <div class="grid-equal-2" style="margin-bottom:22px; align-items:start;">
   <div>
     <div class="section-label" style="margin-top:0;">
@@ -150,9 +265,21 @@
           </div>
         </div>
         <p style="font-size:12.5px; line-height:1.4; color:var(--text-muted); margin:6px 0 0;">{{ w.reason_summary }}</p>
+        {% if w.evidence or w.counter_thesis or w.analog_note %}
+        <details style="margin-top:6px; font-size:11.5px;">
+          <summary style="cursor:pointer; color:var(--accent); font-weight:600;">Details &#9662;</summary>
+          {% if w.evidence %}
+          <ul style="margin:5px 0 4px; padding-left:16px; color:var(--text-muted);">
+            {% for ev in w.evidence %}<li>{{ ev }}</li>{% endfor %}
+          </ul>
+          {% endif %}
+          {% if w.analog_note %}<div style="margin-top:3px;"><strong>5Y context:</strong> {{ w.analog_note }}</div>{% endif %}
+          {% if w.counter_thesis %}<div style="margin-top:3px; color:var(--text-muted);"><strong>Counter-thesis:</strong> {{ w.counter_thesis }}</div>{% endif %}
+        </details>
+        {% endif %}
       </article>
       {% else %}
-      <div class="card" style="margin:0;"><p class="muted" style="margin:0;">No downward warnings cleared the quality bar today.</p></div>
+      <div class="card" style="margin:0;"><p class="muted" style="margin:0;">No downward warnings cleared the bar today.</p></div>
       {% endfor %}
     </div>
   </div>
@@ -164,7 +291,7 @@
     <div class="card" style="margin:0;">
       {% if sim.basket_chart.labels %}
       <div class="chart-box lg js-echart" data-chart='{{ sim.basket_chart | tojson }}'></div>
-      <p class="chart-caption">Compares signal strength (0&ndash;100, not probability) across all {{ sim.summary.total_picks_today }} picks locked for {{ sim.latest_long.target_date if sim.latest_long else 'tomorrow' }}.</p>
+      <p class="chart-caption">Signal strength (0&ndash;100, not odds) across all {{ sim.summary.total_picks_today }} picks locked for {{ sim.latest_long.target_date if sim.latest_long else 'tomorrow' }}.</p>
       {% else %}
       <p class="muted" style="margin:0;">Chart will populate once picks lock.</p>
       {% endif %}
@@ -172,45 +299,75 @@
   </div>
 </div>
 
-<!-- 3. LAST COMPLETED DAY: BASKET VS. WHAT ACTUALLY HAPPENED -->
+<!-- 4. EDGE DIAGNOSTICS (1D / 5D / 20D + LONG VS WATCH-OUT SPREAD) -->
 <div class="section-label">
-  <span>Last completed day: predicted basket vs. what actually happened</span>
+  <span>Honest edge diagnostics (multi-horizon &amp; ranking spread)</span>
 </div>
 
-{% set ld = sim.latest_day_result %}
-{% if ld %}
-<div class="card" style="margin-bottom:20px;">
-  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px;">
-    <div>
-      <div class="muted" style="font-size:11.5px; font-weight:700; text-transform:uppercase;">Locked {{ ld.pick_date }} &rarr; Real close {{ ld.exit_date }}</div>
-      <div style="font-size:19px; font-weight:700; margin-top:4px;">
-        {{ ld.hits }} of {{ ld.n_picks }} right &middot; Basket moved
-        <span class="{{ 'pos' if ld.avg_return_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(ld.avg_return_pct) }}</span>
-        {% if ld.avg_bench_pct is not none %}
-        <span class="muted" style="font-size:14px; font-weight:500;">(vs. {{ "%+.2f%%"|format(ld.avg_bench_pct) }} index)</span>
-        {% endif %}
+<div class="grid-equal-2" style="margin-bottom:20px;">
+  <div class="card" style="margin:0;">
+    <div class="card-title"><span>Long vs. Watch-Out spread &amp; strength check (1D)</span></div>
+    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; font-size:13px;">
+      <div>
+        <div class="muted" style="font-size:11px;">Up minus Pressure</div>
+        <div class="mono" style="font-size:19px; font-weight:700;">
+          {% if sim.diagnostics.long_vs_watch_spread is not none %}
+          <span class="{{ 'pos' if sim.diagnostics.long_vs_watch_spread >= 0 else 'neg' }}">{{ "%+.2f%%"|format(sim.diagnostics.long_vs_watch_spread) }}</span>
+          {% else %}&mdash;{% endif %}
+        </div>
+        <div class="muted" style="font-size:11px;">Positive = real edge</div>
+      </div>
+      <div>
+        <div class="muted" style="font-size:11px;">Strong (75+)</div>
+        <div class="mono" style="font-size:19px; font-weight:700;">
+          {% if sim.diagnostics.strong.hit_rate_pct is not none %}{{ "%.0f%%"|format(sim.diagnostics.strong.hit_rate_pct) }}{% else %}&mdash;{% endif %}
+        </div>
+        <div class="muted" style="font-size:11px;">N={{ sim.diagnostics.strong.n }}</div>
+      </div>
+      <div>
+        <div class="muted" style="font-size:11px;">Medium (60&ndash;74)</div>
+        <div class="mono" style="font-size:19px; font-weight:700;">
+          {% if sim.diagnostics.medium.hit_rate_pct is not none %}{{ "%.0f%%"|format(sim.diagnostics.medium.hit_rate_pct) }}{% else %}&mdash;{% endif %}
+        </div>
+        <div class="muted" style="font-size:11px;">N={{ sim.diagnostics.medium.n }}</div>
       </div>
     </div>
-    <div style="display:flex; gap:10px; flex-wrap:wrap; font-size:12.5px;">
-      <span>Best: <strong class="pos">{{ ld.best_pick.ticker }} ({{ "%+.2f%%"|format(ld.best_pick.actual_return_pct) }})</strong></span>
-      <span>Worst: <strong class="neg">{{ ld.worst_pick.ticker }} ({{ "%+.2f%%"|format(ld.worst_pick.actual_return_pct) }})</strong></span>
+  </div>
+
+  <div class="card" style="margin:0;">
+    <div class="card-title"><span>Likely-Up accuracy by time horizon</span></div>
+    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; font-size:13px;">
+      {% for h_key in ('1D', '5D', '20D') %}
+      {% set hs = sim.diagnostics.by_horizon[h_key] %}
+      <div>
+        <div class="muted" style="font-size:11px;">{{ h_key }}</div>
+        <div class="mono" style="font-size:19px; font-weight:700;">
+          {% if hs.hit_rate_pct is not none %}{{ "%.0f%%"|format(hs.hit_rate_pct) }}{% else %}&mdash;{% endif %}
+        </div>
+        <div class="muted" style="font-size:11px;">
+          {% if hs.avg_ret_pct is not none %}{{ "%+.2f%%"|format(hs.avg_ret_pct) }} avg &middot; {% endif %}N={{ hs.n }}
+        </div>
+      </div>
+      {% endfor %}
     </div>
   </div>
 </div>
-{% else %}
+
+<!-- 5. LAST COMPLETED DAY + EQUITY CURVE -->
+{% set ld = sim.latest_day_result %}
+{% if ld %}
 <div class="card" style="margin-bottom:20px;">
-  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:14px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
     <div>
-      <div class="mono" style="font-size:12px; font-weight:700; color:var(--accent);">Step 1 &middot; Basket locked</div>
-      <div style="font-size:13.5px; margin-top:3px;">{{ sim.summary.total_picks_today }} picks sealed with SHA-256 receipts for {{ sim.latest_long.target_date if sim.latest_long else 'next close' }}.</div>
+      <div class="muted" style="font-size:11.5px; font-weight:700; text-transform:uppercase;">Last completed: locked {{ ld.pick_date }} &rarr; real close {{ ld.exit_date }}</div>
+      <div style="font-size:18px; font-weight:700; margin-top:4px;">
+        {{ ld.hits }} of {{ ld.n_picks }} right &middot; Basket <span class="{{ 'pos' if ld.avg_return_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(ld.avg_return_pct) }}</span>
+        {% if ld.avg_bench_pct is not none %}<span class="muted" style="font-size:13.5px; font-weight:500;">(vs. {{ "%+.2f%%"|format(ld.avg_bench_pct) }} index)</span>{% endif %}
+      </div>
     </div>
-    <div>
-      <div class="mono" style="font-size:12px; font-weight:700; color:var(--text-muted);">Step 2 &middot; Real market closes</div>
-      <div style="font-size:13.5px; margin-top:3px;" class="muted">We wait for real closing prices on every exchange.</div>
-    </div>
-    <div>
-      <div class="mono" style="font-size:12px; font-weight:700; color:var(--text-muted);">Step 3 &middot; Auto-graded &amp; saved</div>
-      <div style="font-size:13.5px; margin-top:3px;" class="muted">Hits, misses, best/worst pick, and compounded $100 curve appear permanently below.</div>
+    <div style="display:flex; gap:12px; flex-wrap:wrap; font-size:12.5px;">
+      <span>Best: <strong class="pos">{{ ld.best_pick.ticker }} ({{ "%+.2f%%"|format(ld.best_pick.actual_return_pct) }})</strong></span>
+      <span>Worst: <strong class="neg">{{ ld.worst_pick.ticker }} ({{ "%+.2f%%"|format(ld.worst_pick.actual_return_pct) }})</strong></span>
     </div>
   </div>
 </div>
@@ -224,9 +381,9 @@
 </div>
 {% endif %}
 
-<!-- 4. PERMANENT SAVED DAILY LOG (ALL COMPANIES) -->
+<!-- 6. PERMANENT SAVED DAILY LOG -->
 <div class="section-label">
-  <span>Permanent saved log ({{ sim.history | length }} rows, newest first)</span>
+  <span>Permanent saved basket log ({{ sim.history | length }} rows, newest first)</span>
   <span class="muted" style="font-weight:400; font-size:12px;">Locked rows cannot be edited or deleted</span>
 </div>
 
@@ -239,9 +396,9 @@
         <th data-sortable>Company</th>
         <th>Reason</th>
         <th class="num" data-sortable>Strength</th>
-        <th class="num" data-sortable>Entry &rarr; Close</th>
-        <th class="num" data-sortable>Actual %</th>
-        <th class="num" data-sortable>vs. Index</th>
+        <th class="num" data-sortable>1D %</th>
+        <th class="num" data-sortable>5D %</th>
+        <th class="num" data-sortable>20D %</th>
         <th data-sortable>Verdict</th>
       </tr>
     </thead>
@@ -263,35 +420,23 @@
           <div class="muted" style="font-size:11px;">{{ r.hub | human_hub }}</div>
           {% endif %}
         </td>
-        <td style="font-size:12.5px; max-width:300px;">{{ r.reason_summary }}</td>
+        <td style="font-size:12px; max-width:300px;">{{ r.reason_summary }}</td>
         <td class="num mono" style="font-size:12px;" data-sort="{{ r.confidence_score }}">{{ "%.0f"|format(r.confidence_score) }}/100</td>
-        <td class="num mono" style="font-size:12px; white-space:nowrap;">
-          {% if r.entry_price is not none %}{{ r.entry_price | fmt_num(2) }}{% else %}&mdash;{% endif %}
-          &rarr;
-          {% if r.exit_price is not none %}{{ r.exit_price | fmt_num(2) }}{% else %}<span class="muted">pending</span>{% endif %}
-        </td>
         <td class="num mono" style="font-size:12px;" data-sort="{{ r.actual_return_pct if r.actual_return_pct is not none else 0 }}">
-          {% if r.actual_return_pct is not none %}
-          <span class="{{ 'pos' if r.actual_return_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(r.actual_return_pct) }}</span>
-          {% else %}<span class="muted">&mdash;</span>{% endif %}
+          {% if r.actual_return_pct is not none %}<span class="{{ 'pos' if r.actual_return_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(r.actual_return_pct) }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}
         </td>
-        <td class="num mono" style="font-size:12px;" data-sort="{{ r.alpha_pct if r.alpha_pct is not none else 0 }}">
-          {% if r.alpha_pct is not none %}
-          <span class="{{ 'pos' if r.alpha_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(r.alpha_pct) }}</span>
-          {% else %}<span class="muted">&mdash;</span>{% endif %}
+        <td class="num mono" style="font-size:12px;" data-sort="{{ r.ret_5d_pct if r.ret_5d_pct is not none else 0 }}">
+          {% if r.ret_5d_pct is not none %}<span class="{{ 'pos' if r.ret_5d_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(r.ret_5d_pct) }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}
+        </td>
+        <td class="num mono" style="font-size:12px;" data-sort="{{ r.ret_20d_pct if r.ret_20d_pct is not none else 0 }}">
+          {% if r.ret_20d_pct is not none %}<span class="{{ 'pos' if r.ret_20d_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(r.ret_20d_pct) }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}
         </td>
         <td style="white-space:nowrap;">
-          {% if r.verdict == 'RIGHT' %}
-          <span class="dir-pill up" style="font-size:11px;">&#10003; Right</span>
-          {% elif r.verdict == 'MISS' %}
-          <span class="dir-pill down" style="font-size:11px;">&#10005; Miss</span>
-          {% elif r.verdict == 'FLAT' %}
-          <span class="dir-pill neutral" style="font-size:11px;">Flat</span>
-          {% elif r.verdict == 'CASH' %}
-          <span class="dir-pill neutral" style="font-size:11px;">Cash</span>
-          {% else %}
-          <span class="dir-pill mixed" style="font-size:11px;">&#9203; Pending</span>
-          {% endif %}
+          {% if r.verdict == 'RIGHT' %}<span class="dir-pill up" style="font-size:11px;">&#10003; Right</span>
+          {% elif r.verdict == 'MISS' %}<span class="dir-pill down" style="font-size:11px;">&#10005; Miss</span>
+          {% elif r.verdict == 'FLAT' %}<span class="dir-pill neutral" style="font-size:11px;">Flat</span>
+          {% elif r.verdict == 'CASH' %}<span class="dir-pill neutral" style="font-size:11px;">Cash</span>
+          {% else %}<span class="dir-pill mixed" style="font-size:11px;">&#9203; Pending</span>{% endif %}
         </td>
       </tr>
       {% else %}
@@ -317,20 +462,11 @@
     if (note) note.textContent = curMode === 'split'
       ? ('$' + curStake.toLocaleString() + ' split across ' + nLong + ' buy picks')
       : ('$' + totalBuy.toLocaleString() + ' total across ' + nLong + ' buy picks');
-    document.querySelectorAll('.js-per-pick-inline').forEach(function (el) {
-      el.textContent = '$' + perPick.toFixed(2) + ' dummy';
-    });
-    document.querySelectorAll('.js-total-lbl').forEach(function (el) {
-      el.textContent = '$' + curStake.toLocaleString();
-    });
-    document.querySelectorAll('.js-comp-val').forEach(function (el) {
-      var v = Number(el.getAttribute('data-val') || 100) * (curStake / 100);
-      el.textContent = '$' + v.toFixed(2);
-    });
+    document.querySelectorAll('.js-per-pick-inline').forEach(function (el) { el.textContent = '$' + perPick.toFixed(2) + ' dummy'; });
+    document.querySelectorAll('.js-total-lbl').forEach(function (el) { el.textContent = '$' + curStake.toLocaleString(); });
+    document.querySelectorAll('.js-comp-val').forEach(function (el) { el.textContent = '$' + (Number(el.getAttribute('data-val') || 100) * (curStake / 100)).toFixed(2); });
     document.querySelectorAll('.js-pick-range').forEach(function (el) {
-      var lo = Number(el.getAttribute('data-lo') || 100) * mult;
-      var hi = Number(el.getAttribute('data-hi') || 100) * mult;
-      el.textContent = '$' + lo.toFixed(2) + '–$' + hi.toFixed(2);
+      el.textContent = '$' + (Number(el.getAttribute('data-lo') || 100) * mult).toFixed(2) + '–$' + (Number(el.getAttribute('data-hi') || 100) * mult).toFixed(2);
     });
   }
 
@@ -358,6 +494,103 @@
       });
     });
   });
+
+  // Copy Today's Basket summary
+  var copyBtn = document.getElementById('copyBasketBtn');
+  if (copyBtn) {
+    var summaryLines = [
+      'Causal Lab Daily $100 Sim ({{ sim.latest_date }} -> {{ sim.latest_long.target_date if sim.latest_long else "" }})',
+      'Research only — NOT financial advice.',
+      '',
+      'LIKELY UP:',
+      {% for p in sim.latest_long_basket %}{% if p.ticker != 'CASH' %}'  #{{ p.rank_num or loop.index }} {{ p.ticker }} ({{ p.confidence_label }} {{ "%.0f"|format(p.confidence_score) }}/100) — {{ p.reason_summary | replace("'", "") }}',{% endif %}{% endfor %}
+      '',
+      'WATCH OUT:',
+      {% for w in sim.latest_watch_basket %}'  #{{ w.rank_num or loop.index }} {{ w.ticker }} ({{ w.confidence_label }} {{ "%.0f"|format(w.confidence_score) }}/100) — {{ w.reason_summary | replace("'", "") }}',{% endfor %}
+    ];
+    copyBtn.addEventListener('click', function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(summaryLines.join('\n')).then(function () {
+          var prev = copyBtn.textContent;
+          copyBtn.textContent = 'Copied!';
+          setTimeout(function () { copyBtn.textContent = prev; }, 1600);
+        });
+      }
+    });
+  }
+
+  // User-selected custom daily tracked companies
+  var msgEl = document.getElementById('customMsg');
+  var inputEl = document.getElementById('customTickerInput');
+  var addBtn = document.getElementById('addCustomBtn');
+  var impBtn = document.getElementById('importStarredBtn');
+
+  async function addTickers(list) {
+    if (!list || !list.length) return;
+    if (msgEl) msgEl.textContent = 'Analyzing and locking daily prediction...';
+    try {
+      var r = await fetch('/api/v1/daily-sim/custom-list', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tickers: list })
+      });
+      if (!r.ok) {
+        if (msgEl) msgEl.textContent = 'Could not add ticker right now. Check ticker symbol (max {{ sim.max_custom }}).';
+        return;
+      }
+      var data = await r.json();
+      if (data.added && data.added.length) {
+        window.location.reload();
+      } else {
+        if (msgEl) msgEl.textContent = data.rejected && data.rejected.length
+          ? ('Skipped: ' + data.rejected.join(', ') + ' (not in 150-stock list or max {{ sim.max_custom }} reached).')
+          : 'Already tracking that company.';
+      }
+    } catch (_) {
+      if (msgEl) msgEl.textContent = 'Network error while saving.';
+    }
+  }
+
+  if (addBtn && inputEl) {
+    addBtn.addEventListener('click', function () {
+      var val = (inputEl.value || '').trim().toUpperCase();
+      if (val) addTickers(val.split(/[,\s]+/).filter(Boolean));
+    });
+    inputEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); addBtn.click(); }
+    });
+  }
+
+  if (impBtn) {
+    impBtn.addEventListener('click', function () {
+      try {
+        var saved = JSON.parse(localStorage.getItem('causal_watchlist_v1') || '[]');
+        if (!Array.isArray(saved) || !saved.length) {
+          if (msgEl) msgEl.textContent = 'No starred companies found yet — star any company card first or type a ticker above.';
+          return;
+        }
+        addTickers(saved.slice(0, {{ sim.max_custom }}));
+      } catch (_) {}
+    });
+  }
+
+  document.querySelectorAll('.js-remove-custom').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var tk = btn.getAttribute('data-ticker');
+      if (!tk) return;
+      try {
+        var r = await fetch('/api/v1/daily-sim/custom-list/remove', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticker: tk })
+        });
+        if (r.ok) window.location.reload();
+      } catch (_) {}
+    });
+  });
+
   refreshMoney();
 })();
 </script>

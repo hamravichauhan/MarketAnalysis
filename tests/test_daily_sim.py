@@ -217,3 +217,82 @@ def test_daily_sim_honest_cash_when_no_strong_setup(tmp_path):
     view = daily_sim.build_daily_sim_view(db_path=db_file)
     assert view["latest_long"]["direction"] == "CASH"
     assert view["summary"]["cash_days"] == 1
+
+
+def test_phase7c_custom_tracker_sector_copy_and_multi_horizon(tmp_path, monkeypatch):
+    """Tests Migration 010, sector-aware copy, custom user-selected daily tracker, immutability & 5D grading."""
+    db_file = str(tmp_path / "phase7c.db")
+    monkeypatch.setenv("CAUSAL_DB_PATH", db_file)
+    nvda_id, _xom_id = _seed_sim_fixture(db_file)
+
+    assert migrations.up_010(db_file, create_backup=False)["status"] == "applied"
+    assert migrations.down_010(db_file, create_backup=True)["status"] == "reverted"
+    assert migrations.up_010(db_file, create_backup=False)["status"] == "applied"
+
+    # Sector-aware mechanism phrasing (banks never get manufacturing input-cost wording)
+    bank_txt = daily_sim._plain_reason({
+        "headline": "Rupee, bonds eye quiet end; oil in focus",
+        "primary_mechanism": "INPUT_COST_SQUEEZE",
+        "sector": "Banking & Financials",
+    })
+    assert "macro inflation, oil & rate pressure" in bank_txt
+
+    # Add AAPL close on 2026-12-28 (no dossier -> tests quant_tone fallback!)
+    conn = db.get_db_connection(db_file)
+    try:
+        aapl_id = int(conn.execute("SELECT id FROM companies WHERE ticker = 'AAPL'").fetchone()["id"])
+        conn.execute(
+            "INSERT INTO market_prices_daily (company_id, trade_date, close_val, return_5d_pct, atr_14_pct, fetched_at) VALUES (?, '2026-12-28', 220.0, 0.4, 1.5, '2026-12-28T22:00:00+00:00')",
+            (aapl_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    security.clear_mem_cache()
+    client = TestClient(_app_mod.app)
+    r_add = client.post("/api/v1/daily-sim/custom-list", json={"tickers": ["NVDA", "AAPL", "FAKE999"]})
+    assert r_add.status_code == 200
+    body = r_add.json()
+    assert "NVDA" in body["added"] and "AAPL" in body["added"]
+    assert "FAKE999" in body["rejected"]
+
+    # Insert 5 future trading sessions strictly AFTER locked entry_date (2026-12-28)
+    conn = db.get_db_connection(db_file)
+    try:
+        for d, px in (("2026-12-31", 101.0), ("2027-01-04", 102.0), ("2027-01-05", 103.0), ("2027-01-06", 104.0), ("2027-01-07", 106.0)):
+            conn.execute(
+                "INSERT INTO market_prices_daily (company_id, trade_date, close_val, atr_14_pct, fetched_at) VALUES (?, ?, ?, 2.5, '2027-01-07T22:00:00+00:00')",
+                (nvda_id, d, px),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Grade custom predictions across 1D & 5D
+    g = daily_sim.grade_pending_daily_picks(db_path=db_file)
+    assert g["custom_graded"] >= 1
+    assert g["horizons_custom"]["5d"] >= 1
+
+    # Verify custom prediction immutability trigger
+    conn = db.get_db_connection(db_file)
+    try:
+        with pytest.raises(sqlite3.IntegrityError, match="IMMUTABLE DAILY SIM"):
+            conn.execute("DELETE FROM daily_custom_predictions WHERE ticker = 'NVDA'")
+        with pytest.raises(sqlite3.IntegrityError, match="IMMUTABLE DAILY SIM"):
+            conn.execute("UPDATE daily_custom_predictions SET ret_5d_pct = 999.0 WHERE ticker = 'NVDA'")
+    finally:
+        conn.close()
+
+    # Check page renders custom tracker + diagnostics + Copy basket
+    r_page = client.get("/daily-sim")
+    assert r_page.status_code == 200
+    assert "My daily tracked companies" in r_page.text
+    assert "Honest edge diagnostics" in r_page.text
+    assert "Copy basket" in r_page.text
+    assert "Details" in r_page.text
+
+    # Remove AAPL from active tracking (keeps historical predictions intact!)
+    r_del = client.post("/api/v1/daily-sim/custom-list/remove", json={"ticker": "AAPL"})
+    assert r_del.status_code == 200
+    assert all(w["ticker"] != "AAPL" for w in r_del.json()["watchlist"])

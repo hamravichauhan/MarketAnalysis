@@ -1140,13 +1140,12 @@ def init_db(db_path: str = "", *, force: bool = False) -> str:
         );
         """)
 
+        cur.execute("DROP TRIGGER IF EXISTS daily_dummy_basket_immutable_update;")
         cur.execute("""
         CREATE TRIGGER IF NOT EXISTS daily_dummy_basket_immutable_update
         BEFORE UPDATE ON daily_dummy_basket
         BEGIN
             SELECT CASE
-                WHEN OLD.status = 'GRADED' THEN
-                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: graded basket pick cannot be altered')
                 WHEN OLD.pick_date != NEW.pick_date
                   OR OLD.slot_type != NEW.slot_type
                   OR OLD.rank_num != NEW.rank_num
@@ -1163,9 +1162,140 @@ def init_db(db_path: str = "", *, force: bool = False) -> str:
                   OR OLD.entry_hash != NEW.entry_hash
                   OR OLD.created_at != NEW.created_at THEN
                     RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: locked basket prediction fields cannot be modified')
+                WHEN OLD.status = 'GRADED' AND (
+                    IFNULL(OLD.exit_date, '') != IFNULL(NEW.exit_date, '')
+                    OR IFNULL(OLD.exit_price, -1) != IFNULL(NEW.exit_price, -1)
+                    OR IFNULL(OLD.actual_return_pct, -9999) != IFNULL(NEW.actual_return_pct, -9999)
+                    OR IFNULL(OLD.profit_usd, -9999) != IFNULL(NEW.profit_usd, -9999)
+                    OR OLD.verdict != NEW.verdict
+                    OR IFNULL(OLD.graded_at, '') != IFNULL(NEW.graded_at, '')
+                ) THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: graded basket 1D outcome cannot be altered')
+                WHEN OLD.graded_5d_at IS NOT NULL AND (
+                    IFNULL(OLD.ret_5d_pct, -9999) != IFNULL(NEW.ret_5d_pct, -9999)
+                    OR IFNULL(OLD.verdict_5d, '') != IFNULL(NEW.verdict_5d, '')
+                ) THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: graded basket 5D outcome cannot be altered')
+                WHEN OLD.graded_20d_at IS NOT NULL AND (
+                    IFNULL(OLD.ret_20d_pct, -9999) != IFNULL(NEW.ret_20d_pct, -9999)
+                    OR IFNULL(OLD.verdict_20d, '') != IFNULL(NEW.verdict_20d, '')
+                ) THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: graded basket 20D outcome cannot be altered')
             END;
         END;
         """)
+
+        # Phase 7C: User-Selected Daily Tracked Companies + Immutable Multi-Horizon Predictions
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS daily_custom_watchlist (
+            ticker      TEXT PRIMARY KEY,
+            company_id  INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+            active      INTEGER NOT NULL DEFAULT 1,
+            added_at    TEXT NOT NULL
+        );
+        """)
+
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS daily_custom_predictions (
+            id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+            pick_date               TEXT NOT NULL,
+            target_date             TEXT NOT NULL,
+            company_id              INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+            ticker                  TEXT NOT NULL,
+            company_name            TEXT NOT NULL,
+            hub                     TEXT NOT NULL DEFAULT 'US',
+            sector                  TEXT NOT NULL DEFAULT '',
+            currency                TEXT NOT NULL DEFAULT 'USD',
+            direction               TEXT NOT NULL CHECK (direction IN ('TAILWIND', 'HEADWIND', 'MIXED')),
+            signal_source           TEXT NOT NULL DEFAULT 'dossier',
+            entry_date              TEXT NOT NULL,
+            entry_price             REAL,
+            benchmark_series_key    TEXT NOT NULL DEFAULT 'IDX_GSPC',
+            benchmark_entry_price   REAL,
+            dossier_id              INTEGER,
+            confidence_score        REAL NOT NULL DEFAULT 0.0,
+            confidence_label        TEXT NOT NULL DEFAULT 'Weak',
+            confluence_score        INTEGER NOT NULL DEFAULT 0,
+            priced_in_status        TEXT NOT NULL DEFAULT '',
+            earnings_warning        INTEGER NOT NULL DEFAULT 0,
+            finbert_tone_7d         REAL,
+            expected_lo_pct         REAL,
+            expected_hi_pct         REAL,
+            predicted_low_usd       REAL,
+            predicted_high_usd      REAL,
+            reason_summary          TEXT NOT NULL,
+            counter_thesis          TEXT NOT NULL DEFAULT '',
+            analog_note             TEXT NOT NULL DEFAULT '',
+            evidence_json           TEXT NOT NULL DEFAULT '[]',
+            status                  TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'GRADED')),
+            exit_date               TEXT,
+            exit_price              REAL,
+            benchmark_exit_price    REAL,
+            actual_return_pct       REAL,
+            benchmark_return_pct    REAL,
+            alpha_pct               REAL,
+            final_value_usd         REAL,
+            profit_usd              REAL,
+            verdict                 TEXT NOT NULL DEFAULT 'PENDING' CHECK (verdict IN ('PENDING', 'RIGHT', 'MISS', 'FLAT', 'NEUTRAL')),
+            actual_summary          TEXT NOT NULL DEFAULT '',
+            graded_at               TEXT,
+            ret_5d_pct              REAL,
+            bench_5d_pct            REAL,
+            alpha_5d_pct            REAL,
+            verdict_5d              TEXT NOT NULL DEFAULT 'PENDING',
+            graded_5d_at            TEXT,
+            ret_20d_pct             REAL,
+            bench_20d_pct           REAL,
+            alpha_20d_pct           REAL,
+            verdict_20d             TEXT NOT NULL DEFAULT 'PENDING',
+            graded_20d_at           TEXT,
+            entry_hash              TEXT NOT NULL,
+            created_at              TEXT NOT NULL,
+            UNIQUE(pick_date, ticker)
+        );
+        """)
+
+        cur.execute("""
+        CREATE TRIGGER IF NOT EXISTS daily_custom_pred_immutable_update
+        BEFORE UPDATE ON daily_custom_predictions
+        BEGIN
+            SELECT CASE
+                WHEN OLD.pick_date != NEW.pick_date
+                  OR OLD.target_date != NEW.target_date
+                  OR OLD.ticker != NEW.ticker
+                  OR OLD.direction != NEW.direction
+                  OR OLD.entry_date != NEW.entry_date
+                  OR IFNULL(OLD.entry_price, -1) != IFNULL(NEW.entry_price, -1)
+                  OR OLD.reason_summary != NEW.reason_summary
+                  OR OLD.confidence_score != NEW.confidence_score
+                  OR OLD.entry_hash != NEW.entry_hash
+                  OR OLD.created_at != NEW.created_at THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: locked custom prediction fields cannot be modified')
+                WHEN OLD.status = 'GRADED' AND (
+                    IFNULL(OLD.exit_date, '') != IFNULL(NEW.exit_date, '')
+                    OR IFNULL(OLD.actual_return_pct, -9999) != IFNULL(NEW.actual_return_pct, -9999)
+                    OR OLD.verdict != NEW.verdict
+                    OR IFNULL(OLD.graded_at, '') != IFNULL(NEW.graded_at, '')
+                ) THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: graded custom 1D outcome cannot be altered')
+                WHEN OLD.graded_5d_at IS NOT NULL AND IFNULL(OLD.ret_5d_pct, -9999) != IFNULL(NEW.ret_5d_pct, -9999) THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: graded custom 5D outcome cannot be altered')
+                WHEN OLD.graded_20d_at IS NOT NULL AND IFNULL(OLD.ret_20d_pct, -9999) != IFNULL(NEW.ret_20d_pct, -9999) THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: graded custom 20D outcome cannot be altered')
+            END;
+        END;
+        """)
+
+        cur.execute("""
+        CREATE TRIGGER IF NOT EXISTS daily_custom_pred_immutable_delete
+        BEFORE DELETE ON daily_custom_predictions
+        BEGIN
+            SELECT RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: custom prediction log cannot be deleted');
+        END;
+        """)
+
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_custom_pred_date ON daily_custom_predictions(pick_date DESC, ticker);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_custom_pred_status ON daily_custom_predictions(status, target_date);")
 
         cur.execute("""
         CREATE TRIGGER IF NOT EXISTS daily_dummy_basket_immutable_delete
@@ -1193,6 +1323,19 @@ def init_db(db_path: str = "", *, force: bool = False) -> str:
         _ensure_col("event_clusters", "novelty_tier", "TEXT NOT NULL DEFAULT 'FIRST_SHOCK'")
         _ensure_col("event_clusters", "finbert_label", "TEXT NOT NULL DEFAULT ''")
         _ensure_col("event_clusters", "finbert_score", "REAL")
+        # Phase 7C additive multi-horizon + explanation columns on daily_dummy_basket
+        _ensure_col("daily_dummy_basket", "counter_thesis", "TEXT NOT NULL DEFAULT ''")
+        _ensure_col("daily_dummy_basket", "analog_note", "TEXT NOT NULL DEFAULT ''")
+        _ensure_col("daily_dummy_basket", "ret_5d_pct", "REAL")
+        _ensure_col("daily_dummy_basket", "bench_5d_pct", "REAL")
+        _ensure_col("daily_dummy_basket", "alpha_5d_pct", "REAL")
+        _ensure_col("daily_dummy_basket", "verdict_5d", "TEXT NOT NULL DEFAULT 'PENDING'")
+        _ensure_col("daily_dummy_basket", "graded_5d_at", "TEXT")
+        _ensure_col("daily_dummy_basket", "ret_20d_pct", "REAL")
+        _ensure_col("daily_dummy_basket", "bench_20d_pct", "REAL")
+        _ensure_col("daily_dummy_basket", "alpha_20d_pct", "REAL")
+        _ensure_col("daily_dummy_basket", "verdict_20d", "TEXT NOT NULL DEFAULT 'PENDING'")
+        _ensure_col("daily_dummy_basket", "graded_20d_at", "TEXT")
         _ensure_col("market_prices_daily", "sma_200", "REAL")
         _ensure_col("market_prices_daily", "dist_200d_pct", "REAL")
         _ensure_col("market_prices_daily", "pct_from_52w_high", "REAL")
