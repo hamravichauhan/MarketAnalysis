@@ -107,6 +107,7 @@
       {% elif active_section == 'track_record' %}
       <nav class="nav-links" aria-label="Track record section">
         <a href="/scorecard" class="nav-link {% if active_subnav in ('scorecard', 'compare_thesis') %}active{% endif %}" {% if active_subnav in ('scorecard', 'compare_thesis') %}aria-current="page"{% endif %}>Timeline</a>
+        <a href="/daily-sim" class="nav-link {% if active_subnav == 'daily_sim' %}active{% endif %}" {% if active_subnav == 'daily_sim' %}aria-current="page"{% endif %}>Daily $100 log</a>
         <a href="/proof" class="nav-link {% if active_subnav == 'proof' %}active{% endif %}" {% if active_subnav == 'proof' %}aria-current="page"{% endif %}>Daily proof</a>
         <a href="/lab" class="nav-link {% if active_subnav == 'lab' %}active{% endif %}" {% if active_subnav == 'lab' %}aria-current="page"{% endif %}>Accuracy by slice</a>
         <a href="/sources" class="nav-link {% if active_subnav == 'sources' %}active{% endif %}" {% if active_subnav == 'sources' %}aria-current="page"{% endif %}>News sources</a>
@@ -116,6 +117,7 @@
       <nav class="nav-links" aria-label="Today section">
         <a href="/" class="nav-link {% if active_subnav == 'desk' %}active{% endif %}" {% if active_subnav == 'desk' %}aria-current="page"{% endif %}>Overview</a>
         <a href="/briefing" class="nav-link {% if active_subnav == 'briefing' %}active{% endif %}" {% if active_subnav == 'briefing' %}aria-current="page"{% endif %}>1-min brief</a>
+        <a href="/daily-sim" class="nav-link {% if active_subnav == 'daily_sim' %}active{% endif %}" {% if active_subnav == 'daily_sim' %}aria-current="page"{% endif %}>Daily $100</a>
       </nav>
       {% endif %}
 

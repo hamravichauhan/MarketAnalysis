@@ -1001,6 +1001,93 @@ def init_db(db_path: str = "", *, force: bool = False) -> str:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_lead_lag_decouple ON cross_timezone_lead_lag(is_decoupled, corr_delta);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_sent_mom_delta ON sentiment_momentum_daily(entity_type, tone_delta);")
 
+        # Phase 7: Immutable Daily Dummy-$100 Simulation & Outcome Diary
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS daily_dummy_picks (
+            id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+            pick_date               TEXT NOT NULL,
+            slot_type               TEXT NOT NULL DEFAULT 'LONG' CHECK (slot_type IN ('LONG', 'WATCH_OUT')),
+            target_date             TEXT NOT NULL,
+            company_id              INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+            ticker                  TEXT NOT NULL,
+            company_name            TEXT NOT NULL,
+            hub                     TEXT NOT NULL DEFAULT 'US',
+            currency                TEXT NOT NULL DEFAULT 'USD',
+            direction               TEXT NOT NULL CHECK (direction IN ('TAILWIND', 'HEADWIND', 'CASH')),
+            stake_usd               REAL NOT NULL DEFAULT 100.0,
+            entry_date              TEXT NOT NULL,
+            entry_price             REAL,
+            benchmark_series_key    TEXT NOT NULL DEFAULT 'IDX_GSPC',
+            benchmark_entry_price   REAL,
+            dossier_id              INTEGER,
+            hypothesis_id           INTEGER,
+            confidence_score        REAL NOT NULL DEFAULT 0.0,
+            confidence_label        TEXT NOT NULL DEFAULT 'Weak',
+            confluence_score        INTEGER NOT NULL DEFAULT 0,
+            priced_in_status        TEXT NOT NULL DEFAULT '',
+            earnings_warning        INTEGER NOT NULL DEFAULT 0,
+            finbert_tone_7d         REAL,
+            predicted_low_usd       REAL,
+            predicted_high_usd      REAL,
+            reason_summary          TEXT NOT NULL,
+            evidence_json           TEXT NOT NULL DEFAULT '[]',
+            status                  TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'GRADED', 'CASH')),
+            exit_date               TEXT,
+            exit_price              REAL,
+            benchmark_exit_price    REAL,
+            actual_return_pct       REAL,
+            benchmark_return_pct    REAL,
+            alpha_pct               REAL,
+            final_value_usd         REAL,
+            profit_usd              REAL,
+            verdict                 TEXT NOT NULL DEFAULT 'PENDING' CHECK (verdict IN ('PENDING', 'RIGHT', 'MISS', 'FLAT', 'CASH')),
+            actual_summary          TEXT NOT NULL DEFAULT '',
+            entry_hash              TEXT NOT NULL,
+            created_at              TEXT NOT NULL,
+            graded_at               TEXT,
+            UNIQUE(pick_date, slot_type)
+        );
+        """)
+
+        cur.execute("""
+        CREATE TRIGGER IF NOT EXISTS daily_dummy_picks_immutable_update
+        BEFORE UPDATE ON daily_dummy_picks
+        BEGIN
+            SELECT CASE
+                WHEN OLD.status = 'GRADED' THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: graded prediction cannot be altered')
+                WHEN OLD.pick_date != NEW.pick_date
+                  OR OLD.slot_type != NEW.slot_type
+                  OR OLD.target_date != NEW.target_date
+                  OR IFNULL(OLD.ticker, '') != IFNULL(NEW.ticker, '')
+                  OR OLD.direction != NEW.direction
+                  OR OLD.stake_usd != NEW.stake_usd
+                  OR OLD.entry_date != NEW.entry_date
+                  OR IFNULL(OLD.entry_price, -1) != IFNULL(NEW.entry_price, -1)
+                  OR OLD.benchmark_series_key != NEW.benchmark_series_key
+                  OR IFNULL(OLD.benchmark_entry_price, -1) != IFNULL(NEW.benchmark_entry_price, -1)
+                  OR OLD.reason_summary != NEW.reason_summary
+                  OR OLD.confidence_score != NEW.confidence_score
+                  OR IFNULL(OLD.predicted_low_usd, -1) != IFNULL(NEW.predicted_low_usd, -1)
+                  OR IFNULL(OLD.predicted_high_usd, -1) != IFNULL(NEW.predicted_high_usd, -1)
+                  OR OLD.entry_hash != NEW.entry_hash
+                  OR OLD.created_at != NEW.created_at THEN
+                    RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: locked prediction fields cannot be modified')
+            END;
+        END;
+        """)
+
+        cur.execute("""
+        CREATE TRIGGER IF NOT EXISTS daily_dummy_picks_immutable_delete
+        BEFORE DELETE ON daily_dummy_picks
+        BEGIN
+            SELECT RAISE(ABORT, 'IMMUTABLE DAILY SIM VIOLATION: daily simulation log cannot be deleted');
+        END;
+        """)
+
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_dummy_picks_date ON daily_dummy_picks(pick_date DESC, slot_type);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_dummy_picks_status ON daily_dummy_picks(status, target_date);")
+
         cur.execute("CREATE INDEX IF NOT EXISTS idx_eod_attr_date ON eod_move_attributions(move_date DESC, attribution_status);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_src_reg_stage ON source_registry(lifecycle_stage, sector);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_src_logs_name ON source_fetch_logs(source_name, checked_at DESC);")

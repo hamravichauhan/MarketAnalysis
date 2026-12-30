@@ -46,6 +46,7 @@ from hf_sync import merge_collector_vault_into_analyst, restore_from_hf_dataset
 from impact import preview_exposed_companies
 from local_models import get_space_role, model_ram_budget_report
 import quant_engine
+import daily_sim
 import semantic_index
 from playground import (
     build_company_event_pins,
@@ -635,7 +636,7 @@ def _resolve_nav_section(request: Request, active_nav: str) -> Tuple[str, str]:
     view_q = (request.query_params.get("view") or "").strip().lower()
     tab_q = (request.query_params.get("tab") or "").strip().lower()
 
-    if active_nav in ("desk", "briefing"):
+    if active_nav in ("desk", "briefing", "daily_sim"):
         return "today", active_nav
     if active_nav in ("companies", "dossiers", "filings"):
         return "companies", active_nav
@@ -2534,6 +2535,29 @@ def quant_lab_page(request: Request):
     ctx = _base_ctx(request, "quant")
     ctx.update({"quant": quant_data})
     return templates.TemplateResponse(request, "quant.html", ctx)
+
+
+@app.get("/daily-sim", response_class=HTMLResponse)
+def daily_sim_page(request: Request):
+    sim_data = mem_cached("daily_sim_view", 60.0, lambda: daily_sim.build_daily_sim_view())
+    ctx = _base_ctx(request, "daily_sim")
+    ctx.update({"sim": sim_data})
+    return templates.TemplateResponse(request, "daily_sim.html", ctx)
+
+
+@app.get("/api/v1/daily-sim")
+def api_daily_sim():
+    return mem_cached("daily_sim_view", 60.0, lambda: daily_sim.build_daily_sim_view())
+
+
+@app.get("/api/v1/daily-sim/export.csv")
+def api_daily_sim_csv():
+    csv_text = daily_sim.export_daily_sim_csv()
+    return PlainTextResponse(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="daily_100_sim_log.csv"'},
+    )
 
 
 @app.get("/api/v1/quant/overview")
