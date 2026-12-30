@@ -48,6 +48,8 @@ from local_models import get_space_role, model_ram_budget_report
 import quant_engine
 import daily_sim
 import v8_analytics
+import v8_digest
+import v8_events
 import v8_intel
 import v8_risk
 import semantic_index
@@ -658,7 +660,7 @@ def _resolve_nav_section(request: Request, active_nav: str) -> Tuple[str, str]:
         return "companies", active_nav
     if active_nav in ("macro", "radar"):
         return "markets", active_nav
-    if active_nav in ("dataset", "quant", "portfolio"):
+    if active_nav in ("dataset", "quant", "portfolio", "event_study"):
         return "explore", active_nav
     if active_nav in ("scorecard", "proof", "lab", "sources", "methodology"):
         return "track_record", active_nav
@@ -1476,6 +1478,7 @@ def company_detail_page(request: Request, ticker: str, range: str = Query("1y"))
         "quality_score": v8_analytics.compute_company_quality_score(int(comp["id"]), ticker=comp["ticker"]),
         "company_track_record": v8_analytics.build_company_track_record(int(comp["id"]), ticker=comp["ticker"]),
         "risk_profile": v8_risk.compute_company_risk_profile(int(comp["id"])),
+        "peer_snapshot": v8_risk.build_peer_comparison_snapshot(int(comp["id"]), tracked_comps),
     })
     return templates.TemplateResponse(request, "company_detail.html", ctx)
 
@@ -2624,6 +2627,56 @@ def portfolio_lab_page(request: Request, tickers: str = Query("NVDA,TSM,ASML.AS,
     return templates.TemplateResponse(request, "portfolio.html", ctx)
 
 
+@app.get("/event-study", response_class=HTMLResponse)
+def event_study_page(
+    request: Request,
+    series: str = Query("BRENT"),
+    dir: str = Query("UP"),
+    sigma: float = Query(2.0),
+):
+    sk = (series or "BRENT").strip().upper()
+    dr = "DOWN" if (dir or "").strip().upper() == "DOWN" else "UP"
+    sg = max(1.0, min(3.5, float(sigma or 2.0)))
+    study = mem_cached(
+        f"v8_ev_study:{sk}:{dr}:{sg}",
+        300.0,
+        lambda: v8_events.run_macro_event_study(series_key=sk, direction=dr, threshold_sigma=sg),
+    )
+    ins_study = mem_cached("v8_insider_study", 300.0, v8_events.build_insider_efficacy_study)
+    ctx = _base_ctx(request, "event_study")
+    ctx.update({
+        "triggers": v8_events.get_trigger_options(),
+        "sel_series": study.get("series_key", sk),
+        "sel_dir": dr,
+        "sel_sigma": sg,
+        "study": study,
+        "path_chart_json": json.dumps(study.get("path_chart", {})) if study.get("event_count") else "{}",
+        "insider_study": ins_study,
+    })
+    return templates.TemplateResponse(request, "event_study.html", ctx)
+
+
+@app.get("/api/v8/event-study")
+def api_v8_event_study(
+    series: str = Query("BRENT"),
+    dir: str = Query("UP"),
+    sigma: float = Query(2.0),
+):
+    sk = (series or "BRENT").strip().upper()
+    dr = "DOWN" if (dir or "").strip().upper() == "DOWN" else "UP"
+    sg = max(1.0, min(3.5, float(sigma or 2.0)))
+    return mem_cached(
+        f"v8_ev_study:{sk}:{dr}:{sg}",
+        300.0,
+        lambda: v8_events.run_macro_event_study(series_key=sk, direction=dr, threshold_sigma=sg),
+    )
+
+
+@app.get("/api/v8/insider-study")
+def api_v8_insider_study():
+    return mem_cached("v8_insider_study", 300.0, v8_events.build_insider_efficacy_study)
+
+
 @app.get("/api/v8/portfolio-check")
 def api_v8_portfolio_check(tickers: str = Query("NVDA,TSM,ASML.AS,TCS.NS,XOM")):
     tk_list = [x.strip().upper() for x in (tickers or "").split(",") if x.strip()][:12]
@@ -2653,6 +2706,17 @@ def api_v8_company_tearsheet(ticker: str):
         content=md,
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{safe_tk}_research_memo.md"'},
+    )
+
+
+@app.get("/api/v8/digest.md", response_class=PlainTextResponse)
+def api_v8_daily_digest():
+    md = mem_cached("v8_daily_digest_md", 90.0, v8_digest.build_daily_digest_markdown)
+    dt = utc_now_iso()[:10]
+    return PlainTextResponse(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="causal_lab_digest_{dt}.md"'},
     )
 
 

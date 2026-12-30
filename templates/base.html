@@ -104,6 +104,7 @@
         <a href="/compare?view=simulator" class="nav-link {% if active_subnav == 'compare_simulator' %}active{% endif %}" {% if active_subnav == 'compare_simulator' %}aria-current="page"{% endif %}>What-if</a>
         <a href="/quant" class="nav-link {% if active_subnav == 'quant' %}active{% endif %}" {% if active_subnav == 'quant' %}aria-current="page"{% endif %}>Quant lab</a>
         <a href="/portfolio" class="nav-link {% if active_subnav == 'portfolio' %}active{% endif %}" {% if active_subnav == 'portfolio' %}aria-current="page"{% endif %}>Portfolio lab</a>
+        <a href="/event-study" class="nav-link {% if active_subnav == 'event_study' %}active{% endif %}" {% if active_subnav == 'event_study' %}aria-current="page"{% endif %}>Event study</a>
         <a href="/dataset" class="nav-link {% if active_subnav == 'dataset' %}active{% endif %}" {% if active_subnav == 'dataset' %}aria-current="page"{% endif %}>Data</a>
         <a href="/proof#fun-100" class="nav-link">$100 toy</a>
       </nav>
@@ -192,9 +193,16 @@
       <p style="font-size:13px;">Star any company (&#9734;) across Causal Lab to track it here with latest closes.</p>
     </div>
   </div>
-  <div id="wlDrawerFoot" class="wl-drawer-foot" style="display:flex; gap:8px;">
-    <a href="/companies" class="btn sm" style="flex:1; justify-content:center;">Browse {{ stats.companies }}</a>
-    <a href="/portfolio" class="btn sm primary" id="wlStressBtn" style="flex:1; justify-content:center;">Stress-test &#9733;</a>
+  <div id="wlDrawerFoot" class="wl-drawer-foot" style="display:flex; flex-direction:column; gap:8px;">
+    <div style="display:flex; gap:8px; width:100%;">
+      <a href="/companies" class="btn sm" style="flex:1; justify-content:center;">Browse {{ stats.companies }}</a>
+      <a href="/portfolio" class="btn sm primary" id="wlStressBtn" style="flex:1; justify-content:center;">Stress-test &#9733;</a>
+    </div>
+    <div style="display:flex; gap:8px; width:100%;">
+      <button type="button" class="btn sm ghost" id="wlExportBtn" style="flex:1; justify-content:center; font-size:11.5px;">Export JSON</button>
+      <button type="button" class="btn sm ghost" id="wlImportBtn" style="flex:1; justify-content:center; font-size:11.5px;">Import JSON</button>
+      <input type="file" id="wlImportFile" accept="application/json,.json" hidden>
+    </div>
   </div>
 </aside>
 
@@ -215,6 +223,7 @@
         <a href="/screener" class="chip">Screener ({{ stats.companies }})</a>
         <a href="/radar" class="chip">Radar</a>
         <a href="/portfolio" class="chip">Portfolio lab</a>
+        <a href="/event-study" class="chip">Event study</a>
         <a href="/quant" class="chip">Quant lab</a>
         <a href="/companies" class="chip">All companies</a>
         <a href="/dossiers" class="chip">All company impacts</a>
@@ -232,16 +241,50 @@
 <script>
 (function(){
   var sb = document.getElementById('wlStressBtn');
-  if (!sb) return;
-  sb.addEventListener('click', function(e){
-    try {
-      var wl = JSON.parse(localStorage.getItem('causal_watchlist') || '[]');
-      if (Array.isArray(wl) && wl.length >= 2) {
-        e.preventDefault();
-        window.location.href = '/portfolio?tickers=' + encodeURIComponent(wl.slice(0, 12).join(','));
-      }
-    } catch (_) {}
-  });
+  if (sb) {
+    sb.addEventListener('click', function(e){
+      try {
+        var wl = JSON.parse(localStorage.getItem('causal_watchlist') || '[]');
+        if (Array.isArray(wl) && wl.length >= 2) {
+          e.preventDefault();
+          window.location.href = '/portfolio?tickers=' + encodeURIComponent(wl.slice(0, 12).join(','));
+        }
+      } catch (_) {}
+    });
+  }
+  var eb = document.getElementById('wlExportBtn');
+  if (eb) {
+    eb.addEventListener('click', function(){
+      var wl = localStorage.getItem('causal_watchlist') || '[]';
+      var blob = new Blob([wl], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'causal_lab_watchlist.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  }
+  var ib = document.getElementById('wlImportBtn');
+  var ifile = document.getElementById('wlImportFile');
+  if (ib && ifile) {
+    ib.addEventListener('click', function(){ ifile.click(); });
+    ifile.addEventListener('change', function(){
+      var f = ifile.files && ifile.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function(){
+        try {
+          var arr = JSON.parse(String(rd.result || '[]'));
+          if (Array.isArray(arr)) {
+            var clean = arr.map(function(x){ return String(x || '').trim().toUpperCase(); }).filter(function(x){ return /^[A-Z0-9._-]{1,16}$/.test(x); });
+            localStorage.setItem('causal_watchlist', JSON.stringify(Array.from(new Set(clean)).slice(0, 40)));
+            window.location.reload();
+          }
+        } catch (_) {}
+      };
+      rd.readAsText(f);
+    });
+  }
 })();
 </script>
 </body>

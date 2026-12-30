@@ -189,6 +189,24 @@ def compute_company_risk_profile(company_id: int, *, db_path: str = "") -> Dict[
     cur_m_num = int(closes[-1][0][5:7])
     cur_m_stat = seasonality[cur_m_num - 1] if 1 <= cur_m_num <= 12 else None
 
+    # Underwater drawdown curve (sampled every ~5 trading days to stay ultra compact)
+    uw_dates: List[str] = []
+    uw_vals: List[float] = []
+    run_peak = closes[0][1]
+    for i, (dt, px) in enumerate(closes):
+        if px > run_peak:
+            run_peak = px
+        if i % 5 == 0 or i == len(closes) - 1:
+            dd_pt = ((px / run_peak) - 1.0) * 100.0 if run_peak > 0 else 0.0
+            uw_dates.append(dt)
+            uw_vals.append(_nz(dd_pt, 1) or 0.0)
+    underwater_chart = {
+        "type": "line",
+        "label": "Drawdown from 5Y Peak (%)",
+        "dates": uw_dates,
+        "values": uw_vals,
+    }
+
     season_chart = {
         "type": "bar",
         "labels": [s["label"] for s in seasonality],
@@ -208,12 +226,71 @@ def compute_company_risk_profile(company_id: int, *, db_path: str = "") -> Dict[
         "vol_regime": vol_regime,
         "dd_5y": dd_5y,
         "dd_1y": dd_1y,
+        "underwater_chart": underwater_chart,
         "seasonality": seasonality,
         "seasonality_chart": season_chart,
         "best_month": best_m,
         "worst_month": worst_m,
         "current_month": cur_m_stat,
     }
+
+
+def build_peer_comparison_snapshot(
+    company_id: int,
+    peer_tickers: List[str],
+    *,
+    db_path: str = "",
+) -> List[Dict[str, Any]]:
+    """Compact side-by-side Peer Snapshot for a company and up to 4 tracked competitors."""
+    clean_peers = [str(t).strip().upper() for t in (peer_tickers or []) if str(t).strip()][:4]
+    conn = get_db_connection(db_path)
+    try:
+        base_row = conn.execute(
+            "SELECT id, ticker, name, hub FROM companies WHERE id = ? LIMIT 1",
+            (int(company_id),),
+        ).fetchone()
+        if not base_row:
+            return []
+        rows = [dict(base_row)]
+        if clean_peers:
+            ph = ",".join("?" for _ in clean_peers)
+            p_rows = conn.execute(
+                f"SELECT id, ticker, name, hub FROM companies WHERE active = 1 AND id != ? AND UPPER(ticker) IN ({ph})",
+                [int(company_id)] + clean_peers,
+            ).fetchall()
+            rows.extend(dict(r) for r in p_rows)
+        if len(rows) < 2:
+            return []
+
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            cid = int(r["id"])
+            pxs = conn.execute(
+                "SELECT close_val, return_1d_pct, return_5d_pct, dist_200d_pct FROM market_prices_daily WHERE company_id = ? ORDER BY trade_date DESC LIMIT 253",
+                (cid,),
+            ).fetchall()
+            if not pxs:
+                continue
+            cur_p = float(pxs[0]["close_val"])
+            ret_1y = _nz(((cur_p / float(pxs[-1]["close_val"])) - 1.0) * 100.0, 1) if len(pxs) >= 200 and float(pxs[-1]["close_val"]) > 0 else None
+            rk = compute_company_risk_profile(cid, db_path=db_path)
+            qs = v8_analytics.compute_company_quality_score(cid, ticker=str(r["ticker"]), db_path=db_path)
+            out.append({
+                "ticker": str(r["ticker"]),
+                "name": str(r["name"]),
+                "hub": str(r["hub"]),
+                "is_self": cid == int(company_id),
+                "ret_1d_pct": _nz(pxs[0]["return_1d_pct"], 2) if pxs[0]["return_1d_pct"] is not None else None,
+                "ret_5d_pct": _nz(pxs[0]["return_5d_pct"], 2) if pxs[0]["return_5d_pct"] is not None else None,
+                "ret_1y_pct": ret_1y,
+                "dist_200d_pct": _nz(pxs[0]["dist_200d_pct"], 1) if pxs[0]["dist_200d_pct"] is not None else None,
+                "vol_1y_pct": rk["risk_1y"]["ann_vol_pct"] if rk.get("available") else None,
+                "max_dd_1y_pct": rk["dd_1y"]["max_dd_pct"] if rk.get("available") else None,
+                "quality_score": qs.get("overall_score"),
+            })
+        return out
+    finally:
+        conn.close()
 
 
 def analyze_portfolio_stress(tickers: List[str], *, db_path: str = "") -> Dict[str, Any]:

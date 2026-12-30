@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}5Y Macro Event-Study Simulator — Causal Lab{% endblock %}
+{% block content %}
+
+<section class="today-head" style="padding-bottom:14px; margin-bottom:16px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">5-year real history &middot; Non-overlapping shock windows &middot; Research only</p>
+      <h1 class="today-title" style="margin-bottom:4px;">Macro event-study simulator</h1>
+      <p class="muted" style="margin:0; font-size:14.5px;">Pick any real macro shock &mdash; see how all 5 global hubs and 150 flagship companies actually reacted over the next 1D, 5D, 20D, and 60D.</p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <a href="/compare?view=simulator" class="btn sm">What-if beta sliders</a>
+      <a href="/quant" class="btn sm">Quant lab</a>
+    </div>
+  </div>
+</section>
+
+<form method="get" action="/event-study" class="card" style="padding:14px 16px; margin-bottom:20px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
+  <label style="font-size:12.5px; font-weight:600; color:var(--text-sec);">
+    Macro Trigger
+    <select name="series" class="search-input" style="margin-left:6px; padding:6px 10px; font-size:13px;">
+      {% for opt in triggers %}
+      <option value="{{ opt.key }}" {% if opt.key == sel_series %}selected{% endif %}>{{ opt.label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+
+  <label style="font-size:12.5px; font-weight:600; color:var(--text-sec);">
+    Direction
+    <select name="dir" class="search-input" style="margin-left:6px; padding:6px 10px; font-size:13px;">
+      <option value="UP" {% if sel_dir == 'UP' %}selected{% endif %}>Spike (&uarr;)</option>
+      <option value="DOWN" {% if sel_dir == 'DOWN' %}selected{% endif %}>Drop (&darr;)</option>
+    </select>
+  </label>
+
+  <label style="font-size:12.5px; font-weight:600; color:var(--text-sec);">
+    Shock Size
+    <select name="sigma" class="search-input" style="margin-left:6px; padding:6px 10px; font-size:13px;">
+      <option value="1.5" {% if sel_sigma == 1.5 %}selected{% endif %}>1.5&times; normal</option>
+      <option value="2.0" {% if sel_sigma == 2.0 %}selected{% endif %}>2.0&times; normal</option>
+      <option value="2.5" {% if sel_sigma == 2.5 %}selected{% endif %}>2.5&times; normal</option>
+      <option value="3.0" {% if sel_sigma == 3.0 %}selected{% endif %}>3.0&times; normal</option>
+    </select>
+  </label>
+
+  <button type="submit" class="btn primary sm">Run 5Y study</button>
+
+  <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; width:100%; margin-top:2px; font-size:11.5px;">
+    <span class="muted">Quick studies:</span>
+    <a href="/event-study?series=BRENT&dir=UP&sigma=2.0" class="chip">Oil spike &ge;2&sigma;</a>
+    <a href="/event-study?series=VIX&dir=UP&sigma=2.5" class="chip">VIX panic &ge;2.5&sigma;</a>
+    <a href="/event-study?series=US10Y&dir=UP&sigma=2.0" class="chip">US 10Y jump &ge;2&sigma;</a>
+    <a href="/event-study?series=COPPER&dir=DOWN&sigma=2.0" class="chip">Copper crash &ge;2&sigma;</a>
+    <a href="/event-study?series=DXY&dir=UP&sigma=2.0" class="chip">Strong USD &ge;2&sigma;</a>
+  </div>
+</form>
+
+{% if study.error %}
+<div class="empty-state-card">
+  <h3>{{ study.error }}</h3>
+  <p>Try lowering the shock threshold to 1.5&times; or 2.0&times; normal.</p>
+</div>
+{% else %}
+
+<section class="metric-strip" style="margin-bottom:22px;">
+  <div class="metric-cell">
+    <div class="metric-lbl">Trigger studied</div>
+    <div class="metric-val" style="font-size:17px;">{{ study.series_label }}</div>
+    <div class="metric-sub">{{ 'Spike ↑' if study.direction == 'UP' else 'Drop ↓' }} &ge; {{ "%.1f"|format(study.threshold_sigma) }}&times; normal</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Real shock events (N)</div>
+    <div class="metric-val">{{ study.event_count }}</div>
+    <div class="metric-sub">{{ study.cooldown_days }}-day cooldown (no double count)</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">History window</div>
+    <div class="metric-val" style="font-size:16px;">{{ study.start_date[:4] }}&ndash;{{ study.end_date[:4] }}</div>
+    <div class="metric-sub">Through {{ study.end_date }}</div>
+  </div>
+  <div class="metric-cell">
+    <div class="metric-lbl">Top hub (20D median)</div>
+    {% set top_h = study.hubs[0] if study.hubs else None %}
+    <div class="metric-val {{ 'pos' if top_h and (top_h.t20.median or 0) >= 0 else 'neg' }}" style="font-size:18px;">
+      {% if top_h and top_h.t20.median is not none %}{{ "%+.2f%%"|format(top_h.t20.median) }}{% else %}&mdash;{% endif %}
+    </div>
+    <div class="metric-sub">{{ top_h.hub | human_hub if top_h else '—' }}</div>
+  </div>
+</section>
+
+<!-- EVENT PATH CHART -->
+{% if study.path_chart and study.path_chart.series %}
+<div class="card" style="margin-bottom:22px;">
+  <div class="section-label" style="margin-top:0;">
+    <span>Median path from T&minus;5D to T+20D (indexed to 100 at shock day T=0)</span>
+  </div>
+  <div class="chart-box sm js-echart" style="height:240px;" data-chart='{{ path_chart_json | safe }}'></div>
+</div>
+{% endif %}
+
+<!-- HUB REACTION TABLE -->
+<section class="card" style="margin-bottom:22px; overflow:hidden;">
+  <div class="section-label" style="margin-top:0;"><span>Global hub reaction (median % &amp; win rate)</span></div>
+  <div class="table-wrap" style="box-shadow:none; overflow-x:auto;">
+    <table class="data-table compact-table">
+      <thead>
+        <tr>
+          <th data-sortable>Trading Hub</th>
+          <th class="num" data-sortable>T+1D</th>
+          <th class="num" data-sortable>T+5D</th>
+          <th class="num" data-sortable>T+20D</th>
+          <th class="num" data-sortable>T+60D</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in study.hubs %}
+        <tr>
+          <td style="font-weight:700;">{{ h.hub | human_hub }}</td>
+          {% for hz in (h.t1, h.t5, h.t20, h.t60) %}
+          <td class="num mono" data-sort="{{ hz.median if hz.median is not none else -999 }}">
+            {% if hz.median is not none %}
+            <strong class="{{ 'pos' if hz.median >= 0 else 'neg' }}">{{ "%+.2f%%"|format(hz.median) }}</strong>
+            <div class="muted" style="font-size:10.5px;">{{ "%.0f%%"|format(hz.win_pct) }} up (N={{ hz.n }})</div>
+            {% else %}&mdash;{% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- TOP WINNERS & LOSERS -->
+<div class="grid-equal-2" style="gap:18px; margin-bottom:22px;">
+  <section class="card" style="margin:0; overflow:hidden;">
+    <div class="section-label" style="margin-top:0;"><span>Top 8 resilient / winning stocks (T+20D)</span></div>
+    <div class="table-wrap" style="box-shadow:none; overflow-x:auto;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr><th>Company</th><th class="num">5D</th><th class="num">20D</th><th class="num">Win %</th></tr>
+        </thead>
+        <tbody>
+          {% for c in study.best_companies %}
+          <tr>
+            <td><a href="/companies/{{ c.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ c.ticker }}</a> <span class="muted" style="font-size:11px;">{{ c.hub | human_hub }}</span></td>
+            <td class="num mono muted">{{ "%+.1f%%"|format(c.median_5d_pct) if c.median_5d_pct is not none else "—" }}</td>
+            <td class="num mono pos" style="font-weight:700;">{{ "%+.1f%%"|format(c.median_20d_pct) }}</td>
+            <td class="num mono muted">{{ "%.0f%%"|format(c.win_20d_pct) }} (N={{ c.n_events }})</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" style="margin:0; overflow:hidden;">
+    <div class="section-label" style="margin-top:0;"><span>Top 8 pressured / lagging stocks (T+20D)</span></div>
+    <div class="table-wrap" style="box-shadow:none; overflow-x:auto;">
+      <table class="data-table compact-table">
+        <thead>
+          <tr><th>Company</th><th class="num">5D</th><th class="num">20D</th><th class="num">Win %</th></tr>
+        </thead>
+        <tbody>
+          {% for c in study.worst_companies %}
+          <tr>
+            <td><a href="/companies/{{ c.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ c.ticker }}</a> <span class="muted" style="font-size:11px;">{{ c.hub | human_hub }}</span></td>
+            <td class="num mono muted">{{ "%+.1f%%"|format(c.median_5d_pct) if c.median_5d_pct is not none else "—" }}</td>
+            <td class="num mono neg" style="font-weight:700;">{{ "%+.1f%%"|format(c.median_20d_pct) }}</td>
+            <td class="num mono muted">{{ "%.0f%%"|format(c.win_20d_pct) }} (N={{ c.n_events }})</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<!-- HISTORICAL EVENT DATES -->
+<details class="clean-details card" style="padding:12px 16px; margin-bottom:22px;">
+  <summary>Recent shock dates included ({{ study.events | length }} shown of {{ study.event_count }})</summary>
+  <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
+    {% for ev in study.events %}
+    <span class="dir-pill {% if ev.move_1d_pct >= 0 %}up{% else %}down{% endif %}" style="font-size:11.5px;">
+      {{ ev.date }} &middot; {{ "%+.2f%%"|format(ev.move_1d_pct) }} ({{ "%+.1f"|format(ev.zscore) }}&sigma;)
+    </span>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
+<!-- INSIDER EFFICACY STUDY -->
+{% if insider_study %}
+<section class="card" style="margin-bottom:0;" aria-label="Stored insider trades empirical study">
+  <div class="section-label" style="margin-top:0;">
+    <span>Stored insider-filing reality check (non-ESOP open-market trades)</span>
+    <span class="tip-icon" tabindex="0" data-tip="Evaluates {{ insider_study.distinct_trades_evaluated }} distinct stored insider filings where forward closes exist. {{ insider_study.esop_skipped }} ESOP/Employee Welfare Trust rows excluded.">?</span>
+  </div>
+  <div class="metric-strip" style="margin:6px 0 0;">
+    <div class="metric-cell">
+      <div class="metric-lbl">Insider Buys (5D)</div>
+      <div class="metric-val">{{ "%+.2f%%"|format(insider_study.buys_5d.median_pct) if insider_study.buys_5d.median_pct is not none else "—" }}</div>
+      <div class="metric-sub">{{ "%.1f%%"|format(insider_study.buys_5d.win_pct) if insider_study.buys_5d.win_pct is not none else "—" }} up (N={{ insider_study.buys_5d.n }})</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Insider Buys (20D)</div>
+      <div class="metric-val">{{ "%+.2f%%"|format(insider_study.buys_20d.median_pct) if insider_study.buys_20d.median_pct is not none else "—" }}</div>
+      <div class="metric-sub">{{ "%.1f%%"|format(insider_study.buys_20d.win_pct) if insider_study.buys_20d.win_pct is not none else "—" }} up (N={{ insider_study.buys_20d.n }})</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Cluster Buys (5D)</div>
+      <div class="metric-val">{{ "%+.2f%%"|format(insider_study.cluster_buys_5d.median_pct) if insider_study.cluster_buys_5d.median_pct is not none else "—" }}</div>
+      <div class="metric-sub">{{ "%.1f%%"|format(insider_study.cluster_buys_5d.win_pct) if insider_study.cluster_buys_5d.win_pct is not none else "—" }} up (N={{ insider_study.cluster_buys_5d.n }})</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Insider Sells (5D)</div>
+      <div class="metric-val">{{ "%+.2f%%"|format(insider_study.sells_5d.median_pct) if insider_study.sells_5d.median_pct is not none else "—" }}</div>
+      <div class="metric-sub">{{ "%.1f%%"|format(insider_study.sells_5d.win_pct) if insider_study.sells_5d.win_pct is not none else "—" }} up (N={{ insider_study.sells_5d.n }})</div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{% endblock %}

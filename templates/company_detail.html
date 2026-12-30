@@ -540,6 +540,42 @@
         <div class="chart-box sm js-echart" style="height:150px; margin-top:6px;" data-chart='{{ risk_profile.seasonality_chart | tojson }}'></div>
       </details>
       {% endif %}
+      {% if risk_profile.underwater_chart %}
+      <details class="clean-details" style="margin-top:6px;">
+        <summary>5Y underwater drawdown chart (% below peak)</summary>
+        <div class="chart-box sm js-echart" style="height:150px; margin-top:6px;" data-chart='{{ risk_profile.underwater_chart | tojson }}'></div>
+      </details>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if peer_snapshot %}
+    <section id="sec-peers" aria-label="Direct peer comparison snapshot" style="margin-bottom:20px;">
+      <div class="section-label"><span>Peer snapshot</span></div>
+      <div class="table-wrap" style="box-shadow:none;">
+        <table class="data-table compact-table" style="font-size:11.5px;">
+          <thead>
+            <tr>
+              <th>Ticker</th>
+              <th class="num">5D</th>
+              <th class="num">1Y</th>
+              <th class="num">Vol</th>
+              <th class="num">Q</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in peer_snapshot %}
+            <tr {% if p.is_self %}style="background:var(--surface-tint); font-weight:600;"{% endif %}>
+              <td><a href="/companies/{{ p.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ p.ticker }}</a></td>
+              <td class="num mono {{ 'pos' if (p.ret_5d_pct or 0) >= 0 else 'neg' }}">{{ "%+.1f%%"|format(p.ret_5d_pct) if p.ret_5d_pct is not none else "—" }}</td>
+              <td class="num mono {{ 'pos' if (p.ret_1y_pct or 0) >= 0 else 'neg' }}">{{ "%+.1f%%"|format(p.ret_1y_pct) if p.ret_1y_pct is not none else "—" }}</td>
+              <td class="num mono muted">{{ "%.0f%%"|format(p.vol_1y_pct) if p.vol_1y_pct is not none else "—" }}</td>
+              <td class="num mono">{{ p.quality_score if p.quality_score is not none else "—" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </section>
     {% endif %}
 
