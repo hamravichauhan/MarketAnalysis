@@ -10,7 +10,10 @@
       <h1 class="today-title" style="margin-bottom:4px;">Portfolio &amp; watchlist stress lab</h1>
       <p class="muted" style="margin:0; font-size:14.5px;">Test any 2&ndash;12 global stocks for hidden correlation overlaps, industry concentration, tail risk (VaR/CVaR), and real 5-year macro shock resilience.</p>
     </div>
-    <button type="button" class="btn sm" id="pfLoadWatchlist">Load My Watchlist (&#9733;)</button>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      {% if pf.count %}<a href="/api/v8/portfolio-check.csv?tickers={{ pf.tickers | join(',') }}" class="btn sm ghost">Export CSV</a>{% endif %}
+      <button type="button" class="btn sm" id="pfLoadWatchlist">Load My Watchlist (&#9733;)</button>
+    </div>
   </div>
 </section>
 

@@ -129,6 +129,10 @@ def test_event_study_digest_and_company_routes(ev_env):
 
     assert client.get("/api/v8/earnings-study").status_code == 200
     assert client.get("/api/v8/macro-analogs").status_code == 200
+    r_es_csv = client.get("/api/v8/event-study.csv?series=BRENT&dir=UP&sigma=2.0")
+    assert r_es_csv.status_code == 200 and "group,ticker_or_hub" in r_es_csv.text
+    r_pf_csv = client.get("/api/v8/portfolio-check.csv?tickers=NVDA,AMD,XOM")
+    assert r_pf_csv.status_code == 200 and "type,label,metric_1" in r_pf_csv.text
     # Verify homepage page 1 never emits broken /?page=0 link
     r_home = client.get("/")
     assert r_home.status_code == 200

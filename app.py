@@ -2684,6 +2684,87 @@ def api_v8_macro_analogs(top_k: int = Query(5, ge=3, le=10)):
     return mem_cached(f"v8_macro_analogs:{top_k}", 300.0, lambda: v8_analogs.find_macro_regime_analogs(top_k=top_k))
 
 
+@app.get("/api/v8/event-study.csv", response_class=PlainTextResponse)
+def api_v8_event_study_csv(
+    series: str = Query("BRENT"),
+    dir: str = Query("UP"),
+    sigma: float = Query(2.0),
+):
+    import csv as _csv
+    import io as _io
+
+    sk = (series or "BRENT").strip().upper()
+    dr = "DOWN" if (dir or "").strip().upper() == "DOWN" else "UP"
+    sg = max(1.0, min(3.5, float(sigma or 2.0)))
+    study = v8_events.run_macro_event_study(series_key=sk, direction=dr, threshold_sigma=sg)
+    buf = _io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(["group", "ticker_or_hub", "n_events", "t5_median_pct", "t20_median_pct", "win_20d_pct"])
+    for h in study.get("hubs") or []:
+        w.writerow([
+            "HUB",
+            daily_sim._csv_safe(h["hub"]),
+            h["t20"]["n"],
+            h["t5"]["median"],
+            h["t20"]["median"],
+            h["t20"]["win_pct"],
+        ])
+    for grp, lst in (("BEST_20D", study.get("best_companies") or []), ("WORST_20D", study.get("worst_companies") or [])):
+        for c in lst:
+            w.writerow([
+                grp,
+                daily_sim._csv_safe(c["ticker"]),
+                c["n_events"],
+                c["median_5d_pct"],
+                c["median_20d_pct"],
+                c["win_20d_pct"],
+            ])
+    safe_sk = re.sub(r"[^A-Z0-9_]", "", sk) or "MACRO"
+    return PlainTextResponse(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="event_study_{safe_sk}_{dr}.csv"'},
+    )
+
+
+@app.get("/api/v8/portfolio-check.csv", response_class=PlainTextResponse)
+def api_v8_portfolio_csv(tickers: str = Query("NVDA,TSM,ASML.AS,TCS.NS,XOM")):
+    import csv as _csv
+    import io as _io
+
+    tk_list = [x.strip().upper() for x in (tickers or "").split(",") if x.strip()][:12]
+    pf = v8_risk.analyze_portfolio_stress(tk_list)
+    buf = _io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(["type", "label", "metric_1", "metric_2", "metric_3"])
+    for h in pf.get("holdings") or []:
+        w.writerow(["HOLDING", daily_sim._csv_safe(h["ticker"]), h["ann_vol_1y_pct"], h["sharpe_1y"], h["var_95_1y_pct"]])
+    for st in pf.get("stress_tests") or []:
+        w.writerow(["STRESS_5Y", daily_sim._csv_safe(st["scenario"]), st["avg_port_pct"], st["avg_spx_pct"], st["worst_port_pct"]])
+    return PlainTextResponse(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="portfolio_stress_report.csv"'},
+    )
+
+
+def prewarm_v8_caches() -> None:
+    """Best-effort warm-up for V8 institutional caches (runs silently in background on boot)."""
+    if _cfg.is_testing_mode():
+        return
+    try:
+        mem_cached("v8_global_breadth", 120.0, v8_analytics.build_global_market_breadth)
+        mem_cached("v8_company_screener", 120.0, v8_analytics.build_company_screener)
+        mem_cached("v8_radar", 120.0, v8_intel.build_divergence_and_ripple_radar)
+        mem_cached("v8_rrg", 300.0, v8_risk.build_relative_strength_matrix)
+        mem_cached("v8_calibration_report", 90.0, v8_analytics.build_forward_calibration_report)
+        mem_cached("v8_regime_playbook:20", 300.0, lambda: v8_intel.build_regime_playbook(horizon_days=20))
+        mem_cached("v8_macro_analogs:5", 300.0, lambda: v8_analogs.find_macro_regime_analogs(top_k=5))
+        mem_cached("v8_earnings_study", 300.0, v8_analogs.build_earnings_reaction_study)
+    except Exception:
+        pass
+
+
 @app.get("/api/v8/event-study")
 def api_v8_event_study(
     series: str = Query("BRENT"),
