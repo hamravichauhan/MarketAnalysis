@@ -234,7 +234,14 @@ class _InMemorySemanticIndex:
             self._company_tfidf = co_tfidf
             self._event_dense = None
             self._company_dense = None
-            if include_dense and not self._dense_building and not _cfg.is_testing_mode() and local_models.local_models_enabled():
+            # Keep Space 1 (collector) parent process 100% PyTorch/CUDA-free so ZeroGPU forks stay healthy
+            if (
+                include_dense
+                and not self._dense_building
+                and not _cfg.is_testing_mode()
+                and local_models.local_models_enabled()
+                and local_models.get_space_role() != "collector"
+            ):
                 self._dense_building = True
                 start_dense = True
 
@@ -390,8 +397,13 @@ def hybrid_search(
         seen_ev.add(eid)
         merged_events.append(ev)
 
-    # Cross-encoder rerank top merged events when warm BGE-Reranker is loaded (non-blocking in TESTING=1)
-    if len(merged_events) >= 3 and not _cfg.is_testing_mode() and local_models.local_models_enabled():
+    # Cross-encoder rerank top merged events when warm BGE-Reranker is loaded (skipped on Collector parent & TESTING=1)
+    if (
+        len(merged_events) >= 3
+        and not _cfg.is_testing_mode()
+        and local_models.local_models_enabled()
+        and local_models.get_space_role() != "collector"
+    ):
         try:
             top_k = merged_events[: min(16, len(merged_events))]
             cand_texts = [f"{e.get('title', '')}. {str(e.get('summary') or '')[:180]}" for e in top_k]

@@ -295,3 +295,12 @@ def test_phase6_refinements_boilerplate_form4_finbert_sync_and_watchlist(tmp_pat
     sim_wl = client.get("/api/v1/compare/simulate?brent_pct=10&tickers=NVDA,TSM")
     assert sim_wl.status_code == 200
     assert "watchlist_summary" in sim_wl.json()
+
+    # 5. Collector parent never starts dense CPU embedding thread (keeps ZeroGPU CUDA fork clean)
+    import semantic_index
+    monkeypatch.setenv("CAUSAL_SPACE_ROLE", "collector")
+    monkeypatch.setattr(semantic_index._cfg, "is_testing_mode", lambda: False)
+    monkeypatch.setattr(semantic_index.local_models, "local_models_enabled", lambda: True)
+    st_col = semantic_index._GLOBAL_INDEX.rebuild(db_path=db_file, include_dense=True)
+    assert st_col["dense_active"] is False
+    assert st_col["dense_warming"] is False
