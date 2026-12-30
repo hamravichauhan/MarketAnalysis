@@ -109,6 +109,49 @@
     </section>
     {% endif %}
 
+    <!-- 2B. V8 EXECUTIVE QUALITY & CONVICTION CARD + PER-COMPANY TRACK RECORD -->
+    {% if quality_score and quality_score.overall_score is not none %}
+    <section class="card" style="margin-bottom:20px; padding:16px 18px;" aria-label="Company evidence and quality score">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div>
+          <div class="muted" style="font-size:11px; text-transform:uppercase; font-weight:700; letter-spacing:0.04em;">Evidence &amp; quality snapshot (real stored data)</div>
+          <div style="font-size:14px; margin-top:2px;">{{ quality_score.coverage_count }}/{{ quality_score.coverage_total }} data pillars available &middot; not a price target</div>
+        </div>
+        <div style="text-align:right;">
+          <span class="mono" style="font-size:26px; font-weight:700;">{{ quality_score.overall_score }}</span>
+          <span class="muted" style="font-size:13px;">/100</span>
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px;">
+        {% for pl in quality_score.pillars %}
+        <div style="background:var(--surface-tint); border-radius:8px; padding:9px 11px;">
+          <div class="muted" style="font-size:11px; font-weight:600;">{{ pl.name }}</div>
+          <div class="mono" style="font-size:16px; font-weight:700; margin-top:2px;">
+            {% if pl.score is not none %}{{ pl.score }}/100{% else %}&mdash;{% endif %}
+          </div>
+          <div class="muted" style="font-size:11px; margin-top:2px;">{{ pl.detail }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% if company_track_record and company_track_record.total_calls > 0 %}
+      <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:12.5px;">
+        <span>
+          <strong>Past calls on {{ company.ticker }}:</strong>
+          {{ company_track_record.total_calls }} logged
+          {% if company_track_record.graded_calls > 0 %}
+          &middot; {{ company_track_record.hits }}/{{ company_track_record.graded_calls }} right
+          (<strong>{{ "%.0f%%"|format(company_track_record.hit_rate_pct) }}</strong>)
+          {% if company_track_record.median_alpha_pct is not none %}
+          &middot; median alpha <strong class="{{ 'pos' if company_track_record.median_alpha_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(company_track_record.median_alpha_pct) }}</strong>
+          {% endif %}
+          {% else %}&middot; awaiting first close{% endif %}
+        </span>
+        <a href="/scorecard" class="text-link" style="font-size:12px;">Full track record &rarr;</a>
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
     <!-- 3. PRICE HISTORY CHART WITH NEWS MARKED -->
     {% if price_chart_json %}
     <section id="sec-price" style="margin-bottom:26px;" aria-label="Price history with news marked">

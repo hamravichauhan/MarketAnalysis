@@ -1296,6 +1296,10 @@ def init_db(db_path: str = "", *, force: bool = False) -> str:
 
         cur.execute("CREATE INDEX IF NOT EXISTS idx_custom_pred_date ON daily_custom_predictions(pick_date DESC, ticker);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_custom_pred_status ON daily_custom_predictions(status, target_date);")
+        # V8 composite query-speed indexes
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_links_co_conf ON event_company_links(company_id, match_confidence DESC);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_dossiers_co_dir_dt ON causal_dossiers(company_id, direction, created_at DESC);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_grades_hz_hit ON hypothesis_grades(horizon_days, hit_bool);")
 
         cur.execute("""
         CREATE TRIGGER IF NOT EXISTS daily_dummy_basket_immutable_delete

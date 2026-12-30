@@ -16,7 +16,20 @@
   <div class="today-meta-row">
     <span>Mood: <strong style="color:var(--text);">{{ today_summary.mood_title }}</strong></span>
     <a href="/briefing" class="text-link">Read the 1-minute brief {{ icon('arrow-right', 14) }}</a>
+    <a href="/daily-sim" class="text-link">Daily $100 sim {{ icon('arrow-right', 14) }}</a>
   </div>
+  {% if vol_movers and vol_movers.movers %}
+  <div class="tag-row" style="margin-top:12px; align-items:center;">
+    <span class="muted" style="font-size:12px; font-weight:600;">Unusual moves (&sigma;):</span>
+    {% for vm in vol_movers.movers[:5] %}
+    <a href="/companies/{{ vm.ticker }}" class="chip" style="font-size:12px; text-decoration:none;">
+      <strong class="mono">{{ vm.ticker }}</strong>
+      <span class="{{ 'up' if vm.return_1d_pct >= 0 else 'down' }}">{{ "%+.2f%%"|format(vm.return_1d_pct) }}</span>
+      <span class="muted mono">({{ "%+.1fx"|format(vm.surprise_sigma) }})</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
 </section>
 
 <!-- 2. MARKETS AT A GLANCE (Hairline 5x2 Desktop / 2x5 Phone + 20D Sparklines) -->

@@ -32,6 +32,95 @@
 
 <!-- 1. PURE COMPANY NEWS SHOCKS (MULTI-FACTOR DECOMPOSITION) -->
 <div class="section-label">
+  <span>Volatility-adjusted surprise movers (&sigma; vs. normal daily swing)</span>
+  <span class="tip-icon" tabindex="0" data-tip="Ranks all 150 stocks by |1D Return| / ATR-14. A +1.6% move in a calm telecom stock (0.97% typical swing = 1.7σ) is far more unusual than +2% in a volatile chip stock.">?</span>
+</div>
+
+{% if vol_movers and vol_movers.movers %}
+<div class="table-wrap" style="margin-bottom:24px;">
+  <table class="data-table compact-table">
+    <thead>
+      <tr>
+        <th data-sortable>Company</th>
+        <th class="num" data-sortable>1D Return</th>
+        <th class="num" data-sortable>Typical swing</th>
+        <th class="num" data-sortable>Surprise (&sigma;)</th>
+        <th class="num" data-sortable>News residual</th>
+        <th class="num" data-sortable>5D Move</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for vm in vol_movers.movers %}
+      <tr class="js-qrow" data-hub="{{ vm.hub }}">
+        <td data-sort="{{ vm.ticker }}">
+          <a href="/companies/{{ vm.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ vm.ticker }}</a>
+          <div class="muted" style="font-size:11px;">{{ vm.name }} &middot; {{ vm.hub | human_hub }}</div>
+        </td>
+        <td class="num {{ 'pos' if vm.return_1d_pct >= 0 else 'neg' }}" data-sort="{{ vm.return_1d_pct }}">{{ "%+.2f%%"|format(vm.return_1d_pct) }}</td>
+        <td class="num muted" data-sort="{{ vm.atr_14_pct }}">&plusmn;{{ "%.2f%%"|format(vm.atr_14_pct) }}</td>
+        <td class="num" data-sort="{{ vm.abs_sigma }}">
+          <span class="dir-pill {% if vm.abs_sigma >= 1.5 %}mixed{% elif vm.surprise_sigma >= 0 %}up{% else %}down{% endif %}" style="font-size:11.5px;">
+            {{ "%+.2fx"|format(vm.surprise_sigma) }}
+          </span>
+        </td>
+        <td class="num muted" data-sort="{{ vm.news_resid_pct or 0 }}">{{ "%+.2f%%"|format(vm.news_resid_pct) if vm.news_resid_pct is not none else "—" }}</td>
+        <td class="num muted" data-sort="{{ vm.return_5d_pct or 0 }}">{{ "%+.2f%%"|format(vm.return_5d_pct) if vm.return_5d_pct is not none else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<!-- 1B. CROSS-ASSET MACRO <-> GLOBAL INDEX CORRELATION MATRIX -->
+{% if corr_matrix and corr_matrix.rows %}
+<div class="section-label">
+  <span>Cross-asset macro &harr; global index correlation matrix ({{ corr_matrix.window_days }}D)</span>
+  <div class="segmented" role="group" aria-label="Correlation window">
+    {% for w, wlbl in [(30, '30D'), (90, '90D'), (252, '1Y')] %}
+    <a href="/quant?corr_window={{ w }}" class="seg-btn {% if corr_matrix.window_days == w %}active{% endif %}">{{ wlbl }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:24px;">
+  {% if corr_matrix.strongest_positive or corr_matrix.strongest_negative %}
+  <p class="muted" style="font-size:12.5px; margin:0 0 10px;">
+    {% if corr_matrix.strongest_positive %}Strongest positive: <strong class="pos">{{ corr_matrix.strongest_positive.macro }} &harr; {{ corr_matrix.strongest_positive.bench }} ({{ "%+.2f"|format(corr_matrix.strongest_positive.r) }})</strong>{% endif %}
+    {% if corr_matrix.strongest_negative %} &middot; Strongest inverse: <strong class="neg">{{ corr_matrix.strongest_negative.macro }} &harr; {{ corr_matrix.strongest_negative.bench }} ({{ "%+.2f"|format(corr_matrix.strongest_negative.r) }})</strong>{% endif %}
+  </p>
+  {% endif %}
+  <div class="table-wrap" style="margin:0; box-shadow:none;">
+    <table class="data-table compact-table" style="text-align:center;">
+      <thead>
+        <tr>
+          <th style="text-align:left;">Macro Driver</th>
+          {% for b in corr_matrix.benchmarks %}
+          <th class="num" style="text-align:center;">{{ b.label }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in corr_matrix.rows %}
+        <tr>
+          <td style="text-align:left; font-weight:600; white-space:nowrap;">{{ row.macro_label }}</td>
+          {% for cell in row.cells %}
+          {% set rv = cell.r %}
+          {% set alpha = (rv | abs) * 0.45 if rv is not none else 0 %}
+          <td class="mono" style="text-align:center; font-size:12px; font-weight:{% if rv is not none and rv|abs >= 0.35 %}700{% else %}500{% endif %}; background:{% if rv is not none and rv > 0.08 %}rgba(19, 122, 75, {{ "%.2f"|format(alpha) }}){% elif rv is not none and rv < -0.08 %}rgba(180, 35, 24, {{ "%.2f"|format(alpha) }}){% else %}transparent{% endif %};" title="N={{ cell.n }} overlapping days">
+            {{ "%+.2f"|format(rv) if rv is not none else "—" }}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- 1C. PURE COMPANY NEWS SHOCKS (MULTI-FACTOR DECOMPOSITION) -->
+<div class="section-label">
   <span>Biggest pure company-news moves (multi-factor decomposition)</span>
   <span class="tip-icon" tabindex="0" data-tip="Each stock's latest daily move is separated into local market beta, macro factors (oil, 10Y yield, FX, copper), and the pure company-specific news residual.">?</span>
 </div>

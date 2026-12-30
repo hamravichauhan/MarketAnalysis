@@ -47,6 +47,7 @@ from impact import preview_exposed_companies
 from local_models import get_space_role, model_ram_budget_report
 import quant_engine
 import daily_sim
+import v8_analytics
 import semantic_index
 from playground import (
     build_company_event_pins,
@@ -1024,6 +1025,7 @@ def home_page(
     today_summary = _build_today_summary(macro_by_key, regime, shocks)
     story_cards = mem_cached("today_story_cards", 45.0, lambda: _build_today_story_cards(max_cards=5))
     track_strip = mem_cached("track_record_strip", 45.0, _get_track_record_strip)
+    vol_movers = mem_cached("v8_vol_movers_6", 90.0, lambda: v8_analytics.build_volatility_adjusted_movers(limit=6))
     is_default_home = bool(
         pager["page"] == 1 and not q.strip() and not hub and not origin and not channel and not tier and not convergent
     )
@@ -1036,6 +1038,7 @@ def home_page(
         "today_summary": today_summary,
         "story_cards": story_cards if is_default_home else [],
         "track_strip": track_strip,
+        "vol_movers": vol_movers,
         "is_default_home": is_default_home,
         "events": events,
         "pager": pager,
@@ -1221,6 +1224,11 @@ def company_detail_page(request: Request, ticker: str, range: str = Query("1y"))
                 FROM causal_dossiers d
                 JOIN event_company_links l ON l.id = d.link_id
                 WHERE d.company_id = ?
+                  AND LOWER(d.headline) NOT LIKE '%trading window%'
+                  AND LOWER(d.headline) NOT LIKE '%loss of share certificate%'
+                  AND LOWER(d.headline) NOT LIKE '%newspaper publication%'
+                  AND LOWER(d.headline) NOT LIKE '%analyst%meet%'
+                  AND LOWER(d.headline) NOT LIKE '%compliance certificate%'
                 ORDER BY CASE WHEN d.event_cluster_id IS NOT NULL THEN 0 ELSE 1 END ASC,
                          l.match_confidence DESC, d.id DESC
                 LIMIT 6
@@ -1449,6 +1457,8 @@ def company_detail_page(request: Request, ticker: str, range: str = Query("1y"))
         "nse_order_wins": nse_order_wins,
         "historical_analogs": semantic_index.get_company_historical_analogs(int(comp["id"]), limit=5),
         "quant_profile": quant_engine.get_company_quant_profile(int(comp["id"]), ticker=comp["ticker"]),
+        "quality_score": v8_analytics.compute_company_quality_score(int(comp["id"]), ticker=comp["ticker"]),
+        "company_track_record": v8_analytics.build_company_track_record(int(comp["id"]), ticker=comp["ticker"]),
     })
     return templates.TemplateResponse(request, "company_detail.html", ctx)
 
@@ -1606,7 +1616,13 @@ def _query_dossiers(
 ) -> List[Dict[str, Any]]:
     conn = get_db_connection()
     try:
-        clauses = ["1=1"]
+        clauses = [
+            "LOWER(d.headline) NOT LIKE '%trading window%'",
+            "LOWER(d.headline) NOT LIKE '%loss of share certificate%'",
+            "LOWER(d.headline) NOT LIKE '%newspaper publication%'",
+            "LOWER(d.headline) NOT LIKE '%analyst%meet%'",
+            "LOWER(d.headline) NOT LIKE '%compliance certificate%'",
+        ]
         params: List[Any] = []
         if hub and hub in _cfg.TRADING_HUBS:
             clauses.append("c.hub = ?")
@@ -1650,7 +1666,13 @@ def _query_dossiers(
 def _count_dossiers(*, hub: str = "", direction: str = "", mechanism: str = "", order_type: str = "") -> int:
     conn = get_db_connection()
     try:
-        clauses = ["1=1"]
+        clauses = [
+            "LOWER(d.headline) NOT LIKE '%trading window%'",
+            "LOWER(d.headline) NOT LIKE '%loss of share certificate%'",
+            "LOWER(d.headline) NOT LIKE '%newspaper publication%'",
+            "LOWER(d.headline) NOT LIKE '%analyst%meet%'",
+            "LOWER(d.headline) NOT LIKE '%compliance certificate%'",
+        ]
         params: List[Any] = []
         if hub and hub in _cfg.TRADING_HUBS:
             clauses.append("c.hub = ?")
@@ -2112,7 +2134,7 @@ def dataset_vault_page(
 
 @app.get("/proof", response_class=HTMLResponse)
 def daily_proof_page(request: Request):
-    proof = build_proof_dashboard_data()
+    proof = mem_cached("proof_dashboard_data", 120.0, build_proof_dashboard_data)
     ctx = _base_ctx(request, "proof")
     ctx.update({"proof": proof})
     return templates.TemplateResponse(request, "proof.html", ctx)
@@ -2120,7 +2142,8 @@ def daily_proof_page(request: Request):
 
 @app.get("/lab", response_class=HTMLResponse)
 def signal_lab_page(request: Request, horizon: Optional[int] = Query(None)):
-    lab = compute_signal_lab_metrics(horizon=horizon)
+    lab = mem_cached(f"lab_metrics:{horizon or 'all'}", 90.0, lambda: compute_signal_lab_metrics(horizon=horizon))
+    calibration = mem_cached("v8_calibration_report", 90.0, v8_analytics.build_forward_calibration_report)
     src_chart = json.dumps({
         "type": "bar",
         "labels": [b["label"] for b in lab["by_source"][:8]],
@@ -2135,6 +2158,7 @@ def signal_lab_page(request: Request, horizon: Optional[int] = Query(None)):
     ctx = _base_ctx(request, "lab")
     ctx.update({
         "lab": lab,
+        "calibration": calibration,
         "selected_horizon": horizon,
         "src_chart_json": src_chart,
         "hub_chart_json": hub_chart,
@@ -2530,11 +2554,50 @@ def api_companies(hub: str = Query(""), sector: str = Query("")):
 
 
 @app.get("/quant", response_class=HTMLResponse)
-def quant_lab_page(request: Request):
+def quant_lab_page(request: Request, corr_window: int = Query(90)):
+    win = corr_window if corr_window in (30, 90, 252) else 90
     quant_data = mem_cached("quant_lab_overview", 120.0, lambda: quant_engine.build_quant_lab_overview())
+    corr_matrix = mem_cached(f"v8_corr_matrix:{win}", 120.0, lambda: v8_analytics.build_cross_asset_correlation_matrix(window=win))
+    vol_movers = mem_cached("v8_vol_movers_12", 120.0, lambda: v8_analytics.build_volatility_adjusted_movers(limit=12))
     ctx = _base_ctx(request, "quant")
-    ctx.update({"quant": quant_data})
+    ctx.update({"quant": quant_data, "corr_matrix": corr_matrix, "vol_movers": vol_movers})
     return templates.TemplateResponse(request, "quant.html", ctx)
+
+
+@app.get("/api/v8/correlation-matrix")
+def api_v8_corr_matrix(window: int = Query(90)):
+    win = window if window in (30, 90, 252) else 90
+    return mem_cached(f"v8_corr_matrix:{win}", 120.0, lambda: v8_analytics.build_cross_asset_correlation_matrix(window=win))
+
+
+@app.get("/api/v8/vol-movers")
+def api_v8_vol_movers(limit: int = Query(12, ge=3, le=40)):
+    return mem_cached(f"v8_vol_movers:{limit}", 90.0, lambda: v8_analytics.build_volatility_adjusted_movers(limit=limit))
+
+
+@app.get("/api/v8/calibration")
+def api_v8_calibration():
+    return mem_cached("v8_calibration_report", 90.0, v8_analytics.build_forward_calibration_report)
+
+
+@app.get("/api/v8/company/{ticker}/snapshot")
+def api_v8_company_snapshot(ticker: str):
+    tk_key = ticker.strip().upper()
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT id, ticker, name FROM companies WHERE UPPER(ticker) = ? LIMIT 1", (tk_key,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Company not found")
+    cid = int(row["id"])
+    return {
+        "ticker": str(row["ticker"]),
+        "name": str(row["name"]),
+        "quality_score": v8_analytics.compute_company_quality_score(cid, ticker=str(row["ticker"])),
+        "track_record": v8_analytics.build_company_track_record(cid, ticker=str(row["ticker"])),
+        "quant_profile": quant_engine.get_company_quant_profile(cid, ticker=str(row["ticker"])),
+    }
 
 
 @app.get("/daily-sim", response_class=HTMLResponse)
