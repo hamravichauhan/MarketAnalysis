@@ -53,8 +53,70 @@
 
   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:18px;" class="no-print">
     <a href="#watchlist" class="chip js-watchlist-filter">&#9733; My Watchlist (<span class="js-watchlist-count">0</span>)</a>
+    <a href="/screener" class="text-link" style="font-size:13px; margin-left:6px;">Open 150-company screener {{ icon('arrow-right', 13) }}</a>
     <a href="/dossiers" class="text-link" style="font-size:13px; margin-left:6px;">All company impacts {{ icon('arrow-right', 13) }}</a>
   </div>
+
+  {% if breadth and breadth.total_companies %}
+  <section class="grid-equal-2" style="gap:14px; margin-bottom:24px;" aria-label="Global market breadth and unusual movers">
+    <div class="card" style="margin:0;">
+      <div class="section-label" style="margin-top:0;">
+        <span>Global breadth snapshot</span>
+        <a href="/macro" class="text-link no-print" style="font-size:11.5px; text-transform:none; letter-spacing:0;">Details &rarr;</a>
+      </div>
+      <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:baseline; margin-bottom:8px;">
+        <div>
+          <span class="mono" style="font-size:20px; font-weight:700;">{{ "%.1f%%"|format(breadth.pct_above_200d) if breadth.pct_above_200d is not none else "—" }}</span>
+          <span class="muted" style="font-size:12px;"> above 200D avg</span>
+        </div>
+        <div class="mono" style="font-size:13px;">
+          <span class="pos">{{ breadth.advancers }} up</span> / <span class="neg">{{ breadth.decliners }} down</span>
+          {% if breadth.ad_ratio is not none %}<span class="muted"> ({{ "%.2f"|format(breadth.ad_ratio) }})</span>{% endif %}
+        </div>
+      </div>
+      <div class="muted" style="font-size:12px;">
+        {{ breadth.near_52w_high_count }} near 52W peak &middot; {{ breadth.bear_20pct_off_high_count }} down &ge;20% from peak
+      </div>
+    </div>
+
+    {% if vol_movers and vol_movers.movers %}
+    <div class="card" style="margin:0;">
+      <div class="section-label" style="margin-top:0;">
+        <span>Top unusual moves (&sigma; vs ATR)</span>
+        <a href="/quant" class="text-link no-print" style="font-size:11.5px; text-transform:none; letter-spacing:0;">Quant Lab &rarr;</a>
+      </div>
+      {% for vm in vol_movers.movers[:4] %}
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:4px 0; border-bottom:1px solid var(--line); font-size:12.5px;">
+        <span><a href="/companies/{{ vm.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ vm.ticker }}</a> <span class="muted">{{ vm.hub | human_hub }}</span></span>
+        <span class="mono"><strong class="{{ 'pos' if vm.return_1d_pct >= 0 else 'neg' }}">{{ "%+.2f%%"|format(vm.return_1d_pct) }}</strong> <span class="muted">({{ "%+.2f"|format(vm.surprise_sigma) }}&sigma;)</span></span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if daily_sim_preview and daily_sim_preview.today_basket %}
+  <section class="card" style="margin-bottom:24px; padding:14px 16px;" aria-label="Today's $100 dummy basket preview">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+      <div>
+        <strong style="font-size:14px;">Today&rsquo;s $100 dummy basket</strong>
+        <span class="muted" style="font-size:12px;"> &middot; {{ daily_sim_preview.today_basket | length }} locked picks (research paper sim)</span>
+      </div>
+      <a href="/daily-sim" class="btn sm no-print">Open Daily $100 Sim &rarr;</a>
+    </div>
+    <div style="display:flex; flex-wrap:wrap; gap:6px;">
+      {% for p in daily_sim_preview.today_basket[:6] %}
+      <a href="/companies/{{ p.ticker }}" class="dir-pill {{ 'up' if p.predicted_dir == 'LONG' else 'down' }}" style="font-size:11.5px; text-decoration:none;">
+        {{ '▲' if p.predicted_dir == 'LONG' else '▼' }} {{ p.ticker }}
+      </a>
+      {% endfor %}
+      {% if (daily_sim_preview.today_basket | length) > 6 %}
+      <a href="/daily-sim" class="muted" style="font-size:12px; align-self:center; padding-left:4px;">+{{ (daily_sim_preview.today_basket | length) - 6 }} more</a>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
 
   <!-- 1. TOP FRESH COMPANY IMPACTS -->
   <section style="margin-bottom:28px;" aria-label="Companies to watch">

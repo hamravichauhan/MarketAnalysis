@@ -27,6 +27,68 @@
   </div>
 </section>
 
+{% if breadth and breadth.total_companies %}
+<section style="margin-bottom:22px;" aria-label="Global market breadth and 1-year macro percentiles">
+  <div class="metric-strip" style="margin-bottom:14px;">
+    <div class="metric-cell">
+      <div class="metric-lbl">Above 200D average <span class="tip-icon" tabindex="0" data-tip="Percentage of all tracked global leaders trading above their 200-day moving average. Above 60% signals broad strength; below 40% signals broad weakness.">?</span></div>
+      <div class="metric-val">{{ "%.1f%%"|format(breadth.pct_above_200d) if breadth.pct_above_200d is not none else "—" }}</div>
+      <div class="metric-sub">{{ breadth.total_companies }} tracked leaders</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Advancers / Decliners</div>
+      <div class="metric-val"><span class="pos">{{ breadth.advancers }}</span> / <span class="neg">{{ breadth.decliners }}</span></div>
+      <div class="metric-sub">A/D ratio: {{ "%.2f"|format(breadth.ad_ratio) if breadth.ad_ratio is not none else "—" }}</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Near 52-week high</div>
+      <div class="metric-val pos">{{ breadth.near_52w_high_count }}</div>
+      <div class="metric-sub">Within 5% of peak</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Down &ge;20% from peak</div>
+      <div class="metric-val neg">{{ breadth.bear_20pct_off_high_count }}</div>
+      <div class="metric-sub">Bear-market drawdown zone</div>
+    </div>
+  </div>
+
+  <div class="grid-equal-2" style="gap:16px;">
+    <div class="card" style="margin:0;">
+      <div class="section-label" style="margin-top:0;"><span>Breadth by trading hub</span></div>
+      {% for h in breadth.by_hub %}
+      <div style="display:flex; align-items:center; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); font-size:12.5px;">
+        <span style="min-width:118px; font-weight:600;">{{ h.label | human_hub }}</span>
+        <div style="flex:1; height:7px; border-radius:4px; background:var(--surface-subtle); overflow:hidden;">
+          <div style="height:100%; width:{{ (h.pct_above_200d or 0) | round(0) }}%; background:{% if (h.pct_above_200d or 0) >= 60 %}var(--up){% elif (h.pct_above_200d or 0) <= 40 %}var(--down){% else %}var(--accent){% endif %};"></div>
+        </div>
+        <span class="mono" style="min-width:44px; text-align:right; font-weight:600;">{{ "%.0f%%"|format(h.pct_above_200d) if h.pct_above_200d is not none else "—" }}</span>
+        <span class="mono muted" style="min-width:54px; text-align:right;">{{ h.adv }}A/{{ h.dec }}D</span>
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if breadth.macro_percentiles %}
+    <div class="card" style="margin:0;">
+      <div class="section-label" style="margin-top:0;">
+        <span>1-year macro percentiles</span>
+        <span class="tip-icon" tabindex="0" data-tip="Where today's level sits inside the past 252 trading days. 100th = 1-year high; 0th = 1-year low.">?</span>
+      </div>
+      {% for mp in breadth.macro_percentiles[:8] %}
+      <div style="display:flex; align-items:center; gap:10px; padding:5px 0; border-bottom:1px solid var(--line); font-size:12.5px;">
+        <span style="min-width:118px; font-weight:600;">{{ mp.label }}</span>
+        <div style="flex:1; height:7px; border-radius:4px; background:var(--surface-subtle); overflow:hidden;">
+          <div style="height:100%; width:{{ mp.pct_rank }}%; background:{% if mp.zone == 'HIGH' %}var(--down){% elif mp.zone == 'LOW' %}var(--up){% else %}var(--accent){% endif %};"></div>
+        </div>
+        <span class="mono" style="min-width:56px; text-align:right;">{{ mp.value | fmt_num(2) }}</span>
+        <span class="dir-pill {% if mp.zone == 'HIGH' %}mixed{% elif mp.zone == 'LOW' %}up{% else %}neutral{% endif %}" style="min-width:46px; justify-content:center; font-size:10.5px; padding:1px 5px;">{{ mp.pct_rank | ordinal }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
 <div class="filter-bar compact" id="macroCatFilter" role="group" aria-label="Filter by market category">
   <button type="button" class="chip active" data-cat="all">All ({{ snapshot | length }})</button>
   <button type="button" class="chip" data-cat="index">Indices</button>

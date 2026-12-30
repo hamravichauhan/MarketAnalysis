@@ -84,6 +84,7 @@
       {% if active_section == 'companies' %}
       <nav class="nav-links" aria-label="Companies section">
         <a href="/companies" class="nav-link {% if active_subnav == 'companies' %}active{% endif %}" {% if active_subnav == 'companies' %}aria-current="page"{% endif %}>Directory ({{ stats.companies }})</a>
+        <a href="/screener" class="nav-link {% if active_subnav == 'screener' %}active{% endif %}" {% if active_subnav == 'screener' %}aria-current="page"{% endif %}>Screener</a>
         <a href="/dossiers" class="nav-link {% if active_subnav == 'dossiers' %}active{% endif %}" {% if active_subnav == 'dossiers' %}aria-current="page"{% endif %}>All company impacts</a>
         <a href="/filings" class="nav-link {% if active_subnav == 'filings' %}active{% endif %}" {% if active_subnav == 'filings' %}aria-current="page"{% endif %}>Filings</a>
         <a href="/compare?view=companies" class="nav-link {% if active_subnav == 'compare_companies' %}active{% endif %}" {% if active_subnav == 'compare_companies' %}aria-current="page"{% endif %}>Compare stocks</a>

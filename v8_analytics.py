@@ -440,3 +440,253 @@ def build_forward_calibration_report(*, db_path: str = "") -> Dict[str, Any]:
             "values": [b["hit_rate_pct"] if b["hit_rate_pct"] is not None else 0 for b in conf_buckets],
         },
     }
+
+
+def build_global_market_breadth(*, db_path: str = "") -> Dict[str, Any]:
+    """
+    Computes live institutional Market Breadth & 1-Year Macro Driver Percentiles
+    strictly from verified SQLite prices & macro observations:
+      - % of all 150 companies trading above their 200-day average (global, per hub, per sector)
+      - Latest-session Advancers vs. Decliners count & A/D ratio
+      - 252-day percentile rank (0=1Y low, 100=1Y high) for key macro drivers
+    """
+    init_db(db_path)
+    conn = get_db_connection(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT c.hub, c.sector, p.trade_date, p.return_1d_pct, p.dist_200d_pct, p.pct_from_52w_high
+            FROM companies c
+            JOIN market_prices_daily p
+              ON p.company_id = c.id
+             AND p.trade_date = (SELECT MAX(trade_date) FROM market_prices_daily WHERE company_id = c.id)
+            WHERE c.active = 1
+            """
+        ).fetchall()
+
+        macro_pcts: List[Dict[str, Any]] = []
+        for sk, lbl in (
+            ("VIX", "Fear Index (VIX)"),
+            ("US10Y", "US 10Y Yield"),
+            ("DXY", "US Dollar Index"),
+            ("BRENT", "Brent Crude Oil"),
+            ("GOLD", "Gold"),
+            ("COPPER", "Copper"),
+            ("NATGAS", "Natural Gas"),
+            ("USD_INR", "USD / INR"),
+            ("USD_JPY", "USD / JPY"),
+            ("EUR_USD", "EUR / USD"),
+        ):
+            mrows = conn.execute(
+                "SELECT obs_date, value FROM macro_observations WHERE series_key = ? ORDER BY obs_date DESC LIMIT 252",
+                (sk,),
+            ).fetchall()
+            if len(mrows) < 20:
+                continue
+            vals = [float(r["value"]) for r in mrows if r["value"] is not None]
+            cur = vals[0]
+            below = sum(1 for v in vals if v <= cur)
+            pct_rank = round((below / len(vals)) * 100.0, 0)
+            macro_pcts.append({
+                "series_key": sk,
+                "label": lbl,
+                "value": round(cur, 3 if sk in ("US10Y", "EUR_USD") else 2),
+                "as_of": str(mrows[0]["obs_date"]),
+                "low_1y": round(min(vals), 3 if sk in ("US10Y", "EUR_USD") else 2),
+                "high_1y": round(max(vals), 3 if sk in ("US10Y", "EUR_USD") else 2),
+                "pct_rank": int(pct_rank),
+                "zone": "HIGH" if pct_rank >= 80 else ("LOW" if pct_rank <= 20 else "MID"),
+            })
+    finally:
+        conn.close()
+
+    total = len(rows)
+    adv = sum(1 for r in rows if r["return_1d_pct"] is not None and float(r["return_1d_pct"]) > 0.0)
+    dec = sum(1 for r in rows if r["return_1d_pct"] is not None and float(r["return_1d_pct"]) < 0.0)
+    above_200 = [r for r in rows if r["dist_200d_pct"] is not None]
+    n_a200 = sum(1 for r in above_200 if float(r["dist_200d_pct"]) > 0.0)
+    near_52w = sum(1 for r in rows if r["pct_from_52w_high"] is not None and float(r["pct_from_52w_high"]) >= -5.0)
+    off_20 = sum(1 for r in rows if r["pct_from_52w_high"] is not None and float(r["pct_from_52w_high"]) <= -20.0)
+
+    def _group_breadth(key_fn) -> List[Dict[str, Any]]:
+        buckets: Dict[str, List[Any]] = {}
+        for r in rows:
+            buckets.setdefault(key_fn(r), []).append(r)
+        out = []
+        for k, items in buckets.items():
+            a_list = [x for x in items if x["dist_200d_pct"] is not None]
+            pct_a = round(sum(1 for x in a_list if float(x["dist_200d_pct"]) > 0) / len(a_list) * 100.0, 1) if a_list else None
+            r1s = [float(x["return_1d_pct"]) for x in items if x["return_1d_pct"] is not None]
+            out.append({
+                "label": k,
+                "n": len(items),
+                "adv": sum(1 for v in r1s if v > 0),
+                "dec": sum(1 for v in r1s if v < 0),
+                "pct_above_200d": pct_a,
+                "avg_1d_pct": round(sum(r1s) / len(r1s), 2) if r1s else None,
+            })
+        out.sort(key=lambda x: -(x["pct_above_200d"] if x["pct_above_200d"] is not None else -1))
+        return out
+
+    return {
+        "total_companies": total,
+        "advancers": adv,
+        "decliners": dec,
+        "ad_ratio": round(adv / dec, 2) if dec > 0 else None,
+        "pct_above_200d": round((n_a200 / len(above_200)) * 100.0, 1) if above_200 else None,
+        "near_52w_high_count": near_52w,
+        "bear_20pct_off_high_count": off_20,
+        "by_hub": _group_breadth(lambda r: str(r["hub"])),
+        "by_sector": _group_breadth(lambda r: str(r["sector"])),
+        "macro_percentiles": macro_pcts,
+    }
+
+
+def build_company_screener(*, db_path: str = "") -> Dict[str, Any]:
+    """
+    Single fast payload covering all 150 active companies for the interactive V8 Screener:
+    Quality score (0-100), surprise sigma, 1D/5D/20D/1Y returns, 200D trend, 52W high dist,
+    multi-factor news residual, FinBERT 7D tone, insider buys/sells, and active catalyst direction.
+    """
+    init_db(db_path)
+    conn = get_db_connection(db_path)
+    try:
+        cos = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT c.id, c.ticker, c.name, c.hub, c.sector,
+                       p.trade_date, p.close_val, p.return_1d_pct, p.return_5d_pct,
+                       p.atr_14_pct, p.dist_200d_pct, p.pct_from_52w_high,
+                       f.latest_news_resid_1d_pct, f.resid_zscore, f.r_squared,
+                       s.tone_7d, s.engine AS tone_engine
+                FROM companies c
+                LEFT JOIN market_prices_daily p
+                  ON p.company_id = c.id
+                 AND p.trade_date = (SELECT MAX(trade_date) FROM market_prices_daily WHERE company_id = c.id)
+                LEFT JOIN company_factor_models f ON f.company_id = c.id
+                LEFT JOIN sentiment_momentum_daily s
+                  ON s.entity_type = 'company' AND s.entity_key = UPPER(c.ticker)
+                WHERE c.active = 1
+                ORDER BY c.ticker ASC
+                """
+            ).fetchall()
+        ]
+
+        # Batch aggregate fundamentals, insiders, and top active non-boilerplate dossier direction
+        fund_map: Dict[int, List[Dict[str, Any]]] = {}
+        for fr in conn.execute(
+            "SELECT company_id, period_end, revenue_usd, op_margin_pct FROM company_fundamentals ORDER BY period_end DESC"
+        ).fetchall():
+            lst = fund_map.setdefault(int(fr["company_id"]), [])
+            if len(lst) < 5:
+                lst.append(dict(fr))
+
+        ins_map: Dict[int, Dict[str, int]] = {}
+        for ir in conn.execute(
+            "SELECT company_id, tx_code, COUNT(*) AS cnt, MAX(is_cluster_signal) AS cl FROM insider_transactions GROUP BY company_id, tx_code"
+        ).fetchall():
+            entry = ins_map.setdefault(int(ir["company_id"]), {"P": 0, "S": 0, "cl": 0})
+            entry[str(ir["tx_code"])] = int(ir["cnt"])
+            if str(ir["tx_code"]) == "P" and int(ir["cl"] or 0):
+                entry["cl"] = 1
+
+        dos_map: Dict[int, Dict[str, Any]] = {}
+        for dr in conn.execute(
+            """
+            SELECT d.company_id, d.direction, d.headline, d.confluence_score
+            FROM causal_dossiers d
+            WHERE LOWER(d.headline) NOT LIKE '%trading window%'
+              AND LOWER(d.headline) NOT LIKE '%loss of share certificate%'
+              AND LOWER(d.headline) NOT LIKE '%newspaper publication%'
+            ORDER BY d.confluence_score DESC, d.id DESC
+            """
+        ).fetchall():
+            cid = int(dr["company_id"])
+            if cid not in dos_map and not is_boilerplate_filing(str(dr["headline"] or "")):
+                dos_map[cid] = {"direction": str(dr["direction"]), "headline": str(dr["headline"])[:90]}
+
+        # 20-day & 252-day returns computed cleanly per company
+        ret_map: Dict[int, Tuple[Optional[float], Optional[float]]] = {}
+        for co in cos:
+            cid = int(co["id"])
+            pxs = conn.execute(
+                "SELECT close_val FROM market_prices_daily WHERE company_id = ? ORDER BY trade_date DESC LIMIT 253",
+                (cid,),
+            ).fetchall()
+            if not pxs:
+                ret_map[cid] = (None, None)
+                continue
+            cur_p = float(pxs[0]["close_val"])
+            r20 = round(((cur_p - float(pxs[20]["close_val"])) / float(pxs[20]["close_val"])) * 100.0, 2) if len(pxs) > 20 and float(pxs[20]["close_val"]) > 0 else None
+            r1y = round(((cur_p - float(pxs[-1]["close_val"])) / float(pxs[-1]["close_val"])) * 100.0, 2) if len(pxs) >= 200 and float(pxs[-1]["close_val"]) > 0 else None
+            ret_map[cid] = (r20, r1y)
+    finally:
+        conn.close()
+
+    rows: List[Dict[str, Any]] = []
+    for co in cos:
+        cid = int(co["id"])
+        # Compute fast 0-100 quality score inline (zero extra DB round-trips!)
+        parts: List[Tuple[float, float]] = []
+        fr = fund_map.get(cid, [])
+        op_m = float(fr[0]["op_margin_pct"]) if (fr and fr[0].get("op_margin_pct") is not None) else None
+        rev_g = None
+        if len(fr) >= 2 and fr[0].get("revenue_usd") and fr[-1].get("revenue_usd") and float(fr[-1]["revenue_usd"]) > 0:
+            rev_g = round(((float(fr[0]["revenue_usd"]) - float(fr[-1]["revenue_usd"])) / float(fr[-1]["revenue_usd"])) * 100.0, 1)
+        if fr:
+            fs = 50.0 + (max(-25.0, min(25.0, op_m * 0.9)) if op_m is not None else 0.0) + (max(-20.0, min(25.0, rev_g * 0.8)) if rev_g is not None else 0.0)
+            parts.append((max(5.0, min(98.0, fs)), 0.35))
+
+        ins = ins_map.get(cid, {"P": 0, "S": 0, "cl": 0})
+        if ins["P"] + ins["S"] > 0:
+            isc = 35.0 + (ins["P"] / (ins["P"] + ins["S"])) * 55.0 + (10.0 if ins["cl"] else 0.0)
+            parts.append((max(5.0, min(98.0, isc)), 0.25))
+
+        d200 = float(co["dist_200d_pct"]) if co.get("dist_200d_pct") is not None else None
+        if d200 is not None:
+            parts.append((max(5.0, min(98.0, 52.0 + d200 * 1.4)), 0.25))
+
+        tone = float(co["tone_7d"]) if co.get("tone_7d") is not None else None
+        if tone is not None:
+            parts.append((max(5.0, min(98.0, 50.0 + tone * 55.0)), 0.15))
+
+        quality = round(sum(s * w for s, w in parts) / sum(w for _, w in parts)) if parts else None
+        r1d = float(co["return_1d_pct"]) if co.get("return_1d_pct") is not None else None
+        atr = float(co["atr_14_pct"]) if co.get("atr_14_pct") is not None else None
+        sigma = round(r1d / atr, 2) if (r1d is not None and atr and atr > 0.1) else None
+        r20, r1y = ret_map.get(cid, (None, None))
+        dos = dos_map.get(cid)
+
+        rows.append({
+            "ticker": str(co["ticker"]),
+            "name": str(co["name"]),
+            "hub": str(co["hub"]),
+            "sector": str(co["sector"]),
+            "close": round(float(co["close_val"]), 2) if co.get("close_val") is not None else None,
+            "return_1d_pct": round(r1d, 2) if r1d is not None else None,
+            "return_5d_pct": round(float(co["return_5d_pct"]), 2) if co.get("return_5d_pct") is not None else None,
+            "return_20d_pct": r20,
+            "return_1y_pct": r1y,
+            "dist_200d_pct": round(d200, 1) if d200 is not None else None,
+            "pct_from_52w_high": round(float(co["pct_from_52w_high"]), 1) if co.get("pct_from_52w_high") is not None else None,
+            "surprise_sigma": sigma,
+            "news_resid_pct": round(float(co["latest_news_resid_1d_pct"]), 2) if co.get("latest_news_resid_1d_pct") is not None else None,
+            "news_zscore": round(float(co["resid_zscore"]), 2) if co.get("resid_zscore") is not None else None,
+            "quality_score": quality,
+            "pillars": len(parts),
+            "op_margin_pct": round(op_m, 1) if op_m is not None else None,
+            "rev_growth_pct": rev_g,
+            "insider_buys": ins["P"],
+            "insider_sells": ins["S"],
+            "tone_7d": round(tone, 2) if tone is not None else None,
+            "catalyst_dir": dos["direction"] if dos else "NONE",
+            "catalyst_headline": dos["headline"] if dos else "",
+        })
+
+    rows.sort(key=lambda x: (-(x["quality_score"] if x["quality_score"] is not None else -1), x["ticker"]))
+    return {
+        "count": len(rows),
+        "sectors": sorted({r["sector"] for r in rows}),
+        "rows": rows,
+    }

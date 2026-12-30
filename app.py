@@ -542,7 +542,20 @@ def _short_company_name(name: Any) -> str:
     return " ".join(words[:2]) if len(words) >= 2 else cleaned[:22]
 
 
+def _ordinal(val: Any) -> str:
+    try:
+        n = int(round(float(val)))
+    except Exception:
+        return str(val or "—")
+    if 10 <= (n % 100) <= 20:
+        sfx = "th"
+    else:
+        sfx = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{sfx}"
+
+
 templates.env.filters["human_dir"] = _human_dir
+templates.env.filters["ordinal"] = _ordinal
 templates.env.filters["human_fresh"] = _human_fresh
 templates.env.filters["human_regime"] = _human_regime
 templates.env.filters["human_order"] = _human_order
@@ -1150,8 +1163,9 @@ def macro_page(request: Request):
             }),
         })
 
+    breadth = mem_cached("v8_global_breadth", 120.0, v8_analytics.build_global_market_breadth)
     ctx = _base_ctx(request, "macro")
-    ctx.update({"snapshot": snapshot, "charts": charts})
+    ctx.update({"snapshot": snapshot, "charts": charts, "breadth": breadth})
     return templates.TemplateResponse(request, "macro.html", ctx)
 
 
@@ -1914,8 +1928,17 @@ def briefing_page(request: Request):
         lines.append(f"\nExecutives Buying Own Stock: {ib_txt}")
     lines.append("\nResearch only — not financial advice.")
 
+    breadth = mem_cached("v8_global_breadth", 120.0, v8_analytics.build_global_market_breadth)
+    vol_movers = mem_cached("v8_vol_movers_4", 120.0, lambda: v8_analytics.build_volatility_adjusted_movers(limit=4))
+    sim_preview = mem_cached("daily_sim_brief_preview", 120.0, lambda: daily_sim.build_daily_sim_view())
     ctx = _base_ctx(request, "briefing")
-    ctx.update({"brief": brief, "brief_copy_text": "\n".join(lines)})
+    ctx.update({
+        "brief": brief,
+        "brief_copy_text": "\n".join(lines),
+        "breadth": breadth,
+        "vol_movers": vol_movers,
+        "daily_sim_preview": sim_preview,
+    })
     return templates.TemplateResponse(request, "briefing.html", ctx)
 
 
@@ -2578,6 +2601,24 @@ def api_v8_vol_movers(limit: int = Query(12, ge=3, le=40)):
 @app.get("/api/v8/calibration")
 def api_v8_calibration():
     return mem_cached("v8_calibration_report", 90.0, v8_analytics.build_forward_calibration_report)
+
+
+@app.get("/screener", response_class=HTMLResponse)
+def screener_page(request: Request):
+    scr = mem_cached("v8_company_screener", 120.0, v8_analytics.build_company_screener)
+    ctx = _base_ctx(request, "screener")
+    ctx.update({"screener": scr})
+    return templates.TemplateResponse(request, "screener.html", ctx)
+
+
+@app.get("/api/v8/screener")
+def api_v8_screener():
+    return mem_cached("v8_company_screener", 120.0, v8_analytics.build_company_screener)
+
+
+@app.get("/api/v8/breadth")
+def api_v8_breadth():
+    return mem_cached("v8_global_breadth", 120.0, v8_analytics.build_global_market_breadth)
 
 
 @app.get("/api/v8/company/{ticker}/snapshot")

@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Multi-Factor Screener ({{ screener.count }}) — Causal Lab{% endblock %}
+{% block content %}
+
+<section class="today-head" style="padding-bottom:14px; margin-bottom:16px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">{{ screener.count }} flagship companies &middot; 5 hubs &middot; 15 industries</p>
+      <h1 class="today-title" style="margin-bottom:4px;">Company screener</h1>
+      <p class="muted" style="margin:0; font-size:14.5px;">Filter all {{ screener.count }} global companies by quality score, unusual volatility moves (&sigma;), 200D trend, insider conviction, pure news shock, and active catalyst direction.</p>
+    </div>
+    <button type="button" class="btn sm ghost" id="scrExportBtn">Export filtered CSV</button>
+  </div>
+</section>
+
+<!-- 1-CLICK SMART PRESETS -->
+<div class="filter-bar compact" id="scrPresets">
+  <span class="muted" style="font-size:12px; font-weight:600;">Smart presets:</span>
+  <button type="button" class="chip active js-scr-preset" data-preset="all">All ({{ screener.count }})</button>
+  <button type="button" class="chip js-scr-preset" data-preset="quality_oversold">High quality + oversold</button>
+  <button type="button" class="chip js-scr-preset" data-preset="unusual">Unusual moves (&ge;1.2&sigma;)</button>
+  <button type="button" class="chip js-scr-preset" data-preset="insiders">Insider accumulation</button>
+  <button type="button" class="chip js-scr-preset" data-preset="tailwinds">Active tailwinds</button>
+  <button type="button" class="chip js-scr-preset" data-preset="news_shock">Pure news shocks</button>
+  <button type="button" class="chip js-scr-preset" data-preset="uptrend">Strong uptrend (&gt;10% vs 1Y)</button>
+</div>
+
+<div class="filter-bar compact" style="gap:8px;">
+  <input id="scrSearch" type="text" placeholder="Filter ticker, name, or sector..." class="search-input" style="max-width:260px; padding:6px 10px; font-size:13px;" aria-label="Filter screener table">
+  <select id="scrHub" class="search-input" style="max-width:170px; padding:6px 10px; font-size:13px;" aria-label="Filter by region">
+    <option value="">All regions</option>
+    <option value="US">US</option>
+    <option value="INDIA">India</option>
+    <option value="EUROPE">Europe / UK</option>
+    <option value="JAPAN_TW_KR">Japan / TW / KR</option>
+    <option value="CHINA_HK">China / HK</option>
+  </select>
+  <select id="scrSector" class="search-input" style="max-width:220px; padding:6px 10px; font-size:13px;" aria-label="Filter by sector">
+    <option value="">All industries</option>
+    {% for s in screener.sectors %}
+    <option value="{{ s }}">{{ s }}</option>
+    {% endfor %}
+  </select>
+  <span class="muted mono" id="scrCountLbl" style="margin-left:auto; font-size:12px;">Showing {{ screener.count }} of {{ screener.count }}</span>
+</div>
+
+<div class="table-wrap">
+  <table class="data-table compact-table" id="screenerTable">
+    <thead>
+      <tr>
+        <th data-sortable>Company</th>
+        <th class="num" data-sortable>Quality <span class="tip-icon" tabindex="0" data-tip="0-100 snapshot blending available Fundamentals, Insider trades, 200D trend, and FinBERT 7D tone.">?</span></th>
+        <th class="num" data-sortable>1D %</th>
+        <th class="num" data-sortable>&sigma; vs ATR</th>
+        <th class="num" data-sortable>1M %</th>
+        <th class="num" data-sortable>1Y %</th>
+        <th class="num" data-sortable>vs 200D</th>
+        <th class="num" data-sortable>News z</th>
+        <th class="num" data-sortable>Insiders</th>
+        <th data-sortable>Catalyst</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in screener.rows %}
+      <tr class="js-scr-row"
+          data-ticker="{{ r.ticker }}"
+          data-name="{{ r.name | lower }}"
+          data-hub="{{ r.hub }}"
+          data-sector="{{ r.sector }}"
+          data-quality="{{ r.quality_score if r.quality_score is not none else -1 }}"
+          data-sigma="{{ r.surprise_sigma if r.surprise_sigma is not none else 0 }}"
+          data-d200="{{ r.dist_200d_pct if r.dist_200d_pct is not none else 0 }}"
+          data-buys="{{ r.insider_buys }}"
+          data-sells="{{ r.insider_sells }}"
+          data-cat="{{ r.catalyst_dir }}"
+          data-newsz="{{ r.news_zscore if r.news_zscore is not none else 0 }}">
+        <td data-sort="{{ r.ticker }}">
+          <a href="/companies/{{ r.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ r.ticker }}</a>
+          <div class="muted" style="font-size:11px;">{{ r.name }} &middot; {{ r.hub | human_hub }}</div>
+        </td>
+        <td class="num" data-sort="{{ r.quality_score if r.quality_score is not none else -1 }}">
+          {% if r.quality_score is not none %}
+          <span class="mono" style="font-weight:700;">{{ r.quality_score }}</span><span class="muted" style="font-size:10.5px;"> ({{ r.pillars }}p)</span>
+          {% else %}&mdash;{% endif %}
+        </td>
+        <td class="num mono {{ 'pos' if (r.return_1d_pct or 0) >= 0 else 'neg' }}" data-sort="{{ r.return_1d_pct if r.return_1d_pct is not none else -999 }}">
+          {{ "%+.2f%%"|format(r.return_1d_pct) if r.return_1d_pct is not none else "—" }}
+        </td>
+        <td class="num" data-sort="{{ r.surprise_sigma | abs if r.surprise_sigma is not none else 0 }}">
+          {% if r.surprise_sigma is not none %}
+          <span class="dir-pill {% if r.surprise_sigma|abs >= 1.2 %}mixed{% else %}neutral{% endif %}" style="font-size:11px; padding:1px 6px;">{{ "%+.2f"|format(r.surprise_sigma) }}</span>
+          {% else %}&mdash;{% endif %}
+        </td>
+        <td class="num mono {{ 'pos' if (r.return_20d_pct or 0) >= 0 else 'neg' }}" data-sort="{{ r.return_20d_pct if r.return_20d_pct is not none else -999 }}">
+          {{ "%+.1f%%"|format(r.return_20d_pct) if r.return_20d_pct is not none else "—" }}
+        </td>
+        <td class="num mono {{ 'pos' if (r.return_1y_pct or 0) >= 0 else 'neg' }}" data-sort="{{ r.return_1y_pct if r.return_1y_pct is not none else -999 }}">
+          {{ "%+.1f%%"|format(r.return_1y_pct) if r.return_1y_pct is not none else "—" }}
+        </td>
+        <td class="num mono {{ 'pos' if (r.dist_200d_pct or 0) >= 0 else 'neg' }}" data-sort="{{ r.dist_200d_pct if r.dist_200d_pct is not none else -999 }}">
+          {{ "%+.1f%%"|format(r.dist_200d_pct) if r.dist_200d_pct is not none else "—" }}
+        </td>
+        <td class="num mono muted" data-sort="{{ r.news_zscore | abs if r.news_zscore is not none else 0 }}">
+          {{ "%+.1fx"|format(r.news_zscore) if r.news_zscore is not none else "—" }}
+        </td>
+        <td class="num mono muted" data-sort="{{ r.insider_buys - r.insider_sells }}">
+          {% if r.insider_buys + r.insider_sells > 0 %}<span class="{{ 'pos' if r.insider_buys > r.insider_sells else '' }}">{{ r.insider_buys }}B</span>/{{ r.insider_sells }}S{% else %}&mdash;{% endif %}
+        </td>
+        <td data-sort="{{ r.catalyst_dir }}">
+          {% if r.catalyst_dir == 'TAILWIND' %}<span class="dir-pill up" style="font-size:10.5px;">&#9650; Up</span>
+          {% elif r.catalyst_dir == 'HEADWIND' %}<span class="dir-pill down" style="font-size:10.5px;">&#9660; Watch</span>
+          {% elif r.catalyst_dir == 'MIXED' %}<span class="dir-pill mixed" style="font-size:10.5px;">&#9670; Mixed</span>
+          {% else %}<span class="muted" style="font-size:11px;">Quiet</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+(function () {
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.js-scr-row'));
+  var preset = 'all';
+  var qEl = document.getElementById('scrSearch');
+  var hubEl = document.getElementById('scrHub');
+  var secEl = document.getElementById('scrSector');
+  var lbl = document.getElementById('scrCountLbl');
+
+  function matchPreset(tr) {
+    var q = Number(tr.getAttribute('data-quality'));
+    var sg = Math.abs(Number(tr.getAttribute('data-sigma')));
+    var d200 = Number(tr.getAttribute('data-d200'));
+    var b = Number(tr.getAttribute('data-buys'));
+    var s = Number(tr.getAttribute('data-sells'));
+    var cat = tr.getAttribute('data-cat');
+    var nz = Math.abs(Number(tr.getAttribute('data-newsz')));
+    if (preset === 'quality_oversold') return q >= 55 && d200 <= -5;
+    if (preset === 'unusual') return sg >= 1.2;
+    if (preset === 'insiders') return b > s && b >= 1;
+    if (preset === 'tailwinds') return cat === 'TAILWIND';
+    if (preset === 'news_shock') return nz >= 1.2;
+    if (preset === 'uptrend') return d200 >= 10;
+    return true;
+  }
+
+  function apply() {
+    var q = (qEl.value || '').trim().toLowerCase();
+    var h = hubEl.value || '';
+    var s = secEl.value || '';
+    var shown = 0;
+    rows.forEach(function (tr) {
+      var ok = matchPreset(tr)
+        && (!h || tr.getAttribute('data-hub') === h)
+        && (!s || tr.getAttribute('data-sector') === s)
+        && (!q || tr.getAttribute('data-ticker').toLowerCase().indexOf(q) >= 0
+               || tr.getAttribute('data-name').indexOf(q) >= 0
+               || tr.getAttribute('data-sector').toLowerCase().indexOf(q) >= 0);
+      tr.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    if (lbl) lbl.textContent = 'Showing ' + shown + ' of ' + rows.length;
+  }
+
+  document.querySelectorAll('.js-scr-preset').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      preset = btn.getAttribute('data-preset') || 'all';
+      document.querySelectorAll('.js-scr-preset').forEach(function (x) { x.classList.toggle('active', x === btn); });
+      apply();
+    });
+  });
+  [qEl, hubEl, secEl].forEach(function (el) {
+    if (el) el.addEventListener('input', apply);
+    if (el) el.addEventListener('change', apply);
+  });
+
+  // Neutralize CSV formula injection (=, +, -, @) safely on export
+  function csvCell(v) {
+    var t = String(v || '').replace(/\s+/g, ' ').trim();
+    if (/^[=+\-@\t\r]/.test(t) && !/^[+-]?\d+(\.\d+)?%?$/.test(t)) t = "'" + t;
+    return '"' + t.replace(/"/g, '""') + '"';
+  }
+  var exp = document.getElementById('scrExportBtn');
+  if (exp) {
+    exp.addEventListener('click', function () {
+      var out = ['Ticker,Hub,Sector,Quality,1D%,Sigma,1M%,1Y%,vs200D%,NewsZ,Insiders,Catalyst'];
+      rows.forEach(function (tr) {
+        if (tr.style.display === 'none') return;
+        var tds = tr.querySelectorAll('td');
+        out.push([
+          tr.getAttribute('data-ticker'),
+          tr.getAttribute('data-hub'),
+          tr.getAttribute('data-sector'),
+          tr.getAttribute('data-quality'),
+          tds[2].textContent,
+          tr.getAttribute('data-sigma'),
+          tds[4].textContent,
+          tds[5].textContent,
+          tr.getAttribute('data-d200'),
+          tr.getAttribute('data-newsz'),
+          tds[8].textContent,
+          tr.getAttribute('data-cat')
+        ].map(csvCell).join(','));
+      });
+      var blob = new Blob([out.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'causal_lab_screener.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  }
+})();
+</script>
+
+{% endblock %}

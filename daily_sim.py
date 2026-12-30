@@ -1404,6 +1404,13 @@ def build_daily_sim_view(*, db_path: str = "") -> Dict[str, Any]:
     }
 
 
+def _csv_safe(v: Any) -> Any:
+    """Neutralize spreadsheet formula injection on string CSV cells (OWASP CSV Injection)."""
+    if isinstance(v, str) and v and v[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
+
+
 def export_daily_sim_csv(*, db_path: str = "") -> str:
     init_db(db_path)
     conn = get_db_connection(db_path)
@@ -1435,5 +1442,5 @@ def export_daily_sim_csv(*, db_path: str = "") -> str:
     w = csv.DictWriter(buf, fieldnames=cols)
     w.writeheader()
     for r in rows:
-        w.writerow({c: r.get(c, "") for c in cols})
+        w.writerow({c: _csv_safe(r.get(c, "")) for c in cols})
     return buf.getvalue()
