@@ -2,7 +2,7 @@
 
 > **Branch:** `exp/v8-world-class-analyst` inside `/Volumes/Ravi's SSD/02_Projects_Archive/PROJECTS/MarketAny-v8`  
 > **Base Commit (Production — Untouched):** `02d066c` (`/Volumes/Ravi's SSD/02_Projects_Archive/PROJECTS/MarketAny`)  
-> **Head Commit:** `3e4880c` (`11` commits, `29` files changed, `+5,070 / -27` lines)  
+> **Head Commit:** `8bb37fd` (`14` commits, `32` files changed, `+5,667 / -29` lines)  
 > **Constraints Honored:** `$0/month` · Zero external LLM APIs · Zero external CDN dependencies · Zero changes to `MarketAny`, `GEO`, `News_gen_new`, live HF Spaces, HF Datasets, or Cloudflare Worker.  
 > **Disclaimer:** Personal analytical research & hypothesis-testing platform — strictly **NOT** financial advice or trading recommendations.
 
@@ -151,3 +151,18 @@
 - **Watchlist Drawer JSON Backup/Restore:** `Export JSON` / `Import JSON` buttons persisted safely in `localStorage`.
 - **`v8_health_audit.py`:** Standalone 1-command data-quality & integrity audit (`PASS`: `150/150` companies priced, `0` stale, `0` negative prices, `0` orphans, `18` triggers intact, SHA-256 chain `5` days valid).
 - **Concurrency & Visual Audit:** `48/48` concurrent `/api/v8/*` calls returned `200 OK` (8 workers); browser audit of `/event-study`, `/companies/NVDA`, and `/briefing` passed Desktop Light, Dark, and Mobile `390×844` with zero console/CSP/network errors.
+
+---
+
+## 9. Loop Audit & Final Additions (`30d062f..8bb37fd`)
+
+- **`v8_site_crawl.py` (Full 89-Route Crawler Audit):** Crawled `29` seed HTML routes + `60` discovered internal links — caught & fixed **3 real bugs**:
+  1. `/?page=0` HTTP `422` broken disabled prev-link on homepage (`templates/index.html`).
+  2. Signed `-0.0%` on `/screener` (added global `fmt_spct` Jinja filter).
+  3. Signed `(-0.0%)` on `/compare?view=sectors` (`templates/compare.html`).
+  Re-crawl result: **`ALL CLEAN: 0 issues found!`**
+- **`v8_analogs.py` (Earnings Reaction + 5Y Macro Analog Finder):**
+  - **Earnings Reaction Study (`N=122`):** Pre-5D `-0.22%`, Post-1D `+0.32%` (`|abs| 1.88%`), Post-5D `+0.73%` (`54.5%` up), Post-20D `+0.07%`; biggest shocks `CRM` (`+22.58%`, `6.20σ`), `AMZN` (`+15.32%`), `INTC` (`-28.58%`), `MSFT` (`+15.51%`).
+  - **5Y Macro Regime Analogs (`2026-12-29`):** Closest past dates `2024-04-29`, `2025-02-20`, `2024-11-06`, `2023-11-02`, `2026-07-27`; analog median next outcomes S&P 500 `+3.23% (20D)` / `+4.04% (60D)`, Nifty 50 `+9.11% (60D)`.
+- **OWASP-Safe CSV Exports & Boot Prewarmer:** Added `/api/v8/event-study.csv`, `/api/v8/portfolio-check.csv`, header `Export CSV` buttons on `/event-study` & `/portfolio`, and `prewarm_v8_caches()`.
+- **Security Fuzz Probe:** `10/10` vectors safe (WAF blocked `<script>` with `403`, path traversal & SQLi returned `404`, bad sync token returned `403`, zero XSS leaks).
