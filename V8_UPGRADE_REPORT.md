@@ -2,7 +2,7 @@
 
 > **Branch:** `exp/v8-world-class-analyst` inside `/Volumes/Ravi's SSD/02_Projects_Archive/PROJECTS/MarketAny-v8`  
 > **Base Commit (Production — Untouched):** `02d066c` (`/Volumes/Ravi's SSD/02_Projects_Archive/PROJECTS/MarketAny`)  
-> **Head Commit:** `8b2b666` (`8` commits, `23` files changed, `+3,731 / -27` lines)  
+> **Head Commit:** `3e4880c` (`11` commits, `29` files changed, `+5,070 / -27` lines)  
 > **Constraints Honored:** `$0/month` · Zero external LLM APIs · Zero external CDN dependencies · Zero changes to `MarketAny`, `GEO`, `News_gen_new`, live HF Spaces, HF Datasets, or Cloudflare Worker.  
 > **Disclaimer:** Personal analytical research & hypothesis-testing platform — strictly **NOT** financial advice or trading recommendations.
 
@@ -18,7 +18,8 @@
 | Watchlist coverage with active dossiers | partial | **`138 / 150` (`92%`)** | Broad cross-hub coverage |
 | `/proof` warm latency | `136.0 ms` | **`3.4 ms`** | **`40×` faster** |
 | `/lab` warm latency | `8.4 ms` | **`2.1 ms`** | **`4×` faster** |
-| Automated isolated pytest suite (`TESTING=1`) | baseline | **`83 / 83` passing (`7.00s`)** | `+4` new V8 test suites |
+| Automated isolated pytest suite (`TESTING=1`) | baseline | **`85 / 85` passing (`7.36s`)** | `+5` new V8 test suites |
+| Concurrency stress test (8 workers, `/api/v8/*`) | untested | **`48 / 48` returned `200 OK`** | Zero errors / locks |
 | SQLite integrity & immutable triggers | `ok` | **`ok` · `18` triggers intact** | SHA-256 chain `5` days valid, `0` breaks |
 | External CDN / LLM URLs | `0` | **`0`** | Verified by static audit |
 | Unverified / fabricated numbers | `0` | **`0`** | Strictly verified SQLite data |
@@ -139,3 +140,14 @@
   TESTING=1 .venv/bin/pytest -v
   ```
 - **Note on `/companies` (`437.6 KB` raw / `35.9 KB` gzip):** Both Grid and Table views render in the DOM for instant zero-latency toggling; gzip size is already small (`35.9 KB`), so left intact intentionally to avoid breaking view-toggle tests.
+
+---
+
+## 8. Sprints 10–14 Additions (`9792a1d..3e4880c`)
+
+- **`v8_events.py` + `/event-study` + `/api/v8/event-study` + `/api/v8/insider-study`:** Non-overlapping 5-year macro-shock event-study simulator (`BRENT`, `VIX`, `US10Y`, `DXY`, `GOLD`, `COPPER`, `NATGAS`, `USD_INR`, `USD_JPY`, `EUR_USD`, `IDX_GSPC`, `IDX_NSEI`). Live Oil Spike `>=2.0σ` (`N=24`): all 5 hubs dip at `T+5D` (`-0.12%` to `-0.74%`) then Europe (`+1.50%`), JP/TW/KR (`+1.10%`), US (`+1.06%`), and India (`+0.99%`) rebound by `T+20D`. Includes honest ESOP-filtered Insider Efficacy Study (`930` distinct trades evaluated, `132` ESOP rows excluded).
+- **`v8_risk.py` + `company_detail.html`:** Added collapsible **12-month seasonality bar chart**, **5Y underwater drawdown chart**, and compact **`Peer snapshot`** table inside the right sidebar (`NVDA`, `AVGO`, `AMD` verified pixel-clean `439.6px` inside `441.6px` card).
+- **`v8_digest.py` + `/api/v8/digest.md`:** One-click downloadable daily Markdown briefing wired directly onto `/briefing` (`Download .md` next to `Copy summary` and `Print PDF`).
+- **Watchlist Drawer JSON Backup/Restore:** `Export JSON` / `Import JSON` buttons persisted safely in `localStorage`.
+- **`v8_health_audit.py`:** Standalone 1-command data-quality & integrity audit (`PASS`: `150/150` companies priced, `0` stale, `0` negative prices, `0` orphans, `18` triggers intact, SHA-256 chain `5` days valid).
+- **Concurrency & Visual Audit:** `48/48` concurrent `/api/v8/*` calls returned `200 OK` (8 workers); browser audit of `/event-study`, `/companies/NVDA`, and `/briefing` passed Desktop Light, Dark, and Mobile `390×844` with zero console/CSP/network errors.
