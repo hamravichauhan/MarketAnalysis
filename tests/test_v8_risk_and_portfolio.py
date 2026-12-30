@@ -130,3 +130,9 @@ def test_portfolio_rrg_and_tearsheet_routes(risk_env):
     rr = client.get("/radar")
     assert rr.status_code == 200
     assert "Industry relative strength" in rr.text
+
+    ex = client.get("/api/v8/executive-summary")
+    assert ex.status_code == 200
+    ex_j = ex.json()
+    assert "breadth" in ex_j and "radar_highlights" in ex_j and "proof_chain" in ex_j
+    assert ex_j["proof_chain"]["valid"] is True

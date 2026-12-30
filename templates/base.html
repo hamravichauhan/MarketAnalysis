@@ -192,8 +192,9 @@
       <p style="font-size:13px;">Star any company (&#9734;) across Causal Lab to track it here with latest closes.</p>
     </div>
   </div>
-  <div id="wlDrawerFoot" class="wl-drawer-foot">
-    <a href="/companies" class="btn sm" style="flex:1; justify-content:center;">Browse {{ stats.companies }} companies</a>
+  <div id="wlDrawerFoot" class="wl-drawer-foot" style="display:flex; gap:8px;">
+    <a href="/companies" class="btn sm" style="flex:1; justify-content:center;">Browse {{ stats.companies }}</a>
+    <a href="/portfolio" class="btn sm primary" id="wlStressBtn" style="flex:1; justify-content:center;">Stress-test &#9733;</a>
   </div>
 </aside>
 
@@ -210,9 +211,13 @@
       <div class="muted" style="font-size:12px; font-weight:600; margin-bottom:10px;">Quick jumps</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <a href="/briefing" class="chip">1-min brief</a>
+        <a href="/daily-sim" class="chip">Daily $100</a>
+        <a href="/screener" class="chip">Screener ({{ stats.companies }})</a>
+        <a href="/radar" class="chip">Radar</a>
+        <a href="/portfolio" class="chip">Portfolio lab</a>
+        <a href="/quant" class="chip">Quant lab</a>
         <a href="/companies" class="chip">All companies</a>
         <a href="/dossiers" class="chip">All company impacts</a>
-        <a href="/filings" class="chip">Filings</a>
         <a href="/playground?tab=heatmap" class="chip">Heat grid</a>
         <a href="/playground?tab=network" class="chip">Supply chain</a>
         <a href="/compare?view=simulator" class="chip">What-if</a>
@@ -224,5 +229,20 @@
 
 <script src="/static/ux.js?v=8" defer></script>
 <script src="/static/charts.js?v=14" defer></script>
+<script>
+(function(){
+  var sb = document.getElementById('wlStressBtn');
+  if (!sb) return;
+  sb.addEventListener('click', function(e){
+    try {
+      var wl = JSON.parse(localStorage.getItem('causal_watchlist') || '[]');
+      if (Array.isArray(wl) && wl.length >= 2) {
+        e.preventDefault();
+        window.location.href = '/portfolio?tickers=' + encodeURIComponent(wl.slice(0, 12).join(','));
+      }
+    } catch (_) {}
+  });
+})();
+</script>
 </body>
 </html>

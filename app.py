@@ -2696,6 +2696,51 @@ def api_v8_breadth():
     return mem_cached("v8_global_breadth", 120.0, v8_analytics.build_global_market_breadth)
 
 
+@app.get("/api/v8/executive-summary")
+def api_v8_executive_summary():
+    """Single ultra-fast JSON pulse bundling the entire Causal Lab V8 intelligence state."""
+    def _build() -> Dict[str, Any]:
+        regime = get_latest_market_regime()
+        breadth = v8_analytics.build_global_market_breadth()
+        movers = v8_analytics.build_volatility_adjusted_movers(limit=5)
+        radar = v8_intel.build_divergence_and_ripple_radar()
+        rrg = v8_risk.build_relative_strength_matrix()
+        cal = v8_analytics.build_forward_calibration_report()
+        proof = verify_proof_chain()
+        return {
+            "generated_at": utc_now_iso(),
+            "regime": regime,
+            "breadth": {
+                "total_companies": breadth["total_companies"],
+                "pct_above_200d": breadth["pct_above_200d"],
+                "advancers": breadth["advancers"],
+                "decliners": breadth["decliners"],
+                "ad_ratio": breadth["ad_ratio"],
+                "near_52w_high_count": breadth["near_52w_high_count"],
+                "bear_20pct_off_high_count": breadth["bear_20pct_off_high_count"],
+            },
+            "top_vol_movers": [
+                {"ticker": m["ticker"], "hub": m["hub"], "return_1d_pct": m["return_1d_pct"], "surprise_sigma": m["surprise_sigma"]}
+                for m in (movers.get("movers") or [])[:5]
+            ],
+            "radar_highlights": {
+                "counts": radar["counts"],
+                "positive_divergence": [{"ticker": x["ticker"], "score": x["score"], "reasons": x["reasons"]} for x in radar["positive_divergence"][:3]],
+                "exhaustion": [{"ticker": x["ticker"], "score": x["score"], "reasons": x["reasons"]} for x in radar["exhaustion"][:3]],
+                "supply_ripples": [{"leader": x["leader_ticker"], "peer": x["peer_ticker"], "gap": x["divergence_gap"]} for x in radar["supply_ripples"][:3]],
+            },
+            "rrg_leaders": rrg["sectors"][:3],
+            "rrg_laggards": rrg["sectors"][-3:],
+            "forward_calibration": {
+                "total_settled": cal["total_settled"],
+                "overall": cal["overall"],
+                "buckets": cal["calibration_buckets"],
+            },
+            "proof_chain": proof,
+        }
+    return mem_cached("v8_exec_summary", 90.0, _build)
+
+
 @app.get("/api/v8/company/{ticker}/snapshot")
 def api_v8_company_snapshot(ticker: str):
     tk_key = ticker.strip().upper()
