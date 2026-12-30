@@ -189,6 +189,13 @@ def compute_company_risk_profile(company_id: int, *, db_path: str = "") -> Dict[
     cur_m_num = int(closes[-1][0][5:7])
     cur_m_stat = seasonality[cur_m_num - 1] if 1 <= cur_m_num <= 12 else None
 
+    season_chart = {
+        "type": "bar",
+        "labels": [s["label"] for s in seasonality],
+        "values": [s["median_pct"] if s["median_pct"] is not None else 0.0 for s in seasonality],
+        "unit": "%",
+    }
+
     return {
         "available": True,
         "start_date": closes[0][0],
@@ -202,6 +209,7 @@ def compute_company_risk_profile(company_id: int, *, db_path: str = "") -> Dict[
         "dd_5y": dd_5y,
         "dd_1y": dd_1y,
         "seasonality": seasonality,
+        "seasonality_chart": season_chart,
         "best_month": best_m,
         "worst_month": worst_m,
         "current_month": cur_m_stat,

@@ -534,6 +534,12 @@
         {% endif %}
       </p>
       {% endif %}
+      {% if risk_profile.seasonality_chart %}
+      <details class="clean-details" style="margin-top:8px;">
+        <summary>12-month seasonality chart (5Y median %)</summary>
+        <div class="chart-box sm js-echart" style="height:150px; margin-top:6px;" data-chart='{{ risk_profile.seasonality_chart | tojson }}'></div>
+      </details>
+      {% endif %}
     </section>
     {% endif %}
 
