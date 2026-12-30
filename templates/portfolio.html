@@ -142,6 +142,28 @@
 </div>
 
 <!-- HOLDINGS RISK BREAKDOWN -->
+{% if hrp and hrp.weights_pct %}
+<section class="card" style="margin-bottom:20px; overflow:hidden;" aria-label="Hierarchical Risk Parity suggested allocation">
+  <div class="section-label" style="margin-top:0;">
+    <span>Hierarchical Risk Parity (HRP) vs. Equal-Weight (V9)</span>
+    <span class="tip-icon" tabindex="0" data-tip="Lopez de Prado's matrix-inversion-free risk parity: clusters correlated holdings and trims duplicate-sector risk automatically ({{ hrp.n_days }} overlapping days).">?</span>
+  </div>
+  <div style="display:flex; flex-direction:column; gap:7px; margin-top:6px;">
+    {% for tk in hrp.order %}
+    {% set hw = hrp.weights_pct[tk] %}
+    <div style="display:flex; align-items:center; gap:10px; font-size:12.5px;">
+      <a href="/companies/{{ tk }}" class="mono" style="min-width:86px; font-weight:700; text-decoration:underline;">{{ tk }}</a>
+      <div style="flex:1; height:10px; border-radius:5px; background:var(--surface-subtle); overflow:hidden;">
+        <div style="height:100%; width:{{ [hw, 100]|min }}%; background:var(--accent);"></div>
+      </div>
+      <span class="mono" style="min-width:52px; text-align:right; font-weight:700;">{{ "%.1f%%"|format(hw) }}</span>
+      <span class="mono muted" style="min-width:68px; text-align:right; font-size:11px;">vs {{ "%.1f%%"|format(hrp.equal_weight_pct) }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 <section class="card" style="margin-bottom:0;">
   <div class="section-label" style="margin-top:0;"><span>Holdings risk breakdown</span></div>
   <div class="table-wrap" style="box-shadow:none; margin-top:6px;">

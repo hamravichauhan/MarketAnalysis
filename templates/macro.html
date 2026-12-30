@@ -89,6 +89,22 @@
 </section>
 {% endif %}
 
+{% if cusum_breaks and cusum_breaks.latest_breaks %}
+<section class="card" style="margin-bottom:18px; padding:12px 16px;" aria-label="CUSUM structural regime breaks">
+  <div class="section-label" style="margin-top:0;">
+    <span>CUSUM early regime-shift alerts (last 60D)</span>
+    <span class="tip-icon" tabindex="0" data-tip="Symmetric CUSUM structural-break filter detects sustained macro shifts earlier than a 200-day moving average.">?</span>
+  </div>
+  <div style="display:flex; flex-wrap:wrap; gap:7px; margin-top:4px;">
+    {% for cb in cusum_breaks.latest_breaks[:8] %}
+    <span class="dir-pill {% if cb.direction == 'UP_SHIFT' %}up{% else %}down{% endif %}" style="font-size:11.5px;">
+      {{ '▲' if cb.direction == 'UP_SHIFT' else '▼' }} {{ cb.label }} &middot; {{ cb.date[5:] }} ({{ "%.1f"|format(cb.intensity) }}&sigma;)
+    </span>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 <div class="filter-bar compact" id="macroCatFilter" role="group" aria-label="Filter by market category">
   <button type="button" class="chip active" data-cat="all">All ({{ snapshot | length }})</button>
   <button type="button" class="chip" data-cat="index">Indices</button>

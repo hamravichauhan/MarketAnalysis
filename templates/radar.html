@@ -242,4 +242,47 @@
 </section>
 {% endif %}
 
+{% if fdr_causality and fdr_causality.top_fdr_edges %}
+<section class="card" style="margin-top:24px; overflow:hidden;" aria-label="FDR-verified supply-chain causal edges">
+  <div class="section-label" style="margin-top:0;">
+    <span>FDR-verified supply-chain causality (Granger + Transfer Entropy)</span>
+    <span class="tip-icon" tabindex="0" data-tip="Tests {{ fdr_causality.edges_tested }} directed links across 5 years. Benjamini-Hochberg FDR pruned {{ fdr_causality.false_discoveries_pruned }} false discoveries (61 raw -> {{ fdr_causality.fdr_verified_q_lt_010 }} verified at q < 0.10).">?</span>
+  </div>
+  <p class="muted" style="font-size:12.5px; margin:0 0 10px;">
+    Tested <strong>{{ fdr_causality.edges_tested }}</strong> supply-chain edges: <strong>{{ fdr_causality.fdr_verified_q_lt_010 }} verified causal highways</strong> (<span class="mono">q &lt; 0.10</span>), <strong>{{ fdr_causality.false_discoveries_pruned }}</strong> false discoveries pruned by Benjamini-Hochberg FDR.
+  </p>
+  <div class="table-wrap" style="box-shadow:none; overflow-x:auto;">
+    <table class="data-table compact-table">
+      <thead>
+        <tr>
+          <th data-sortable>Directed Edge</th>
+          <th data-sortable>Relation</th>
+          <th class="num" data-sortable>Granger &beta;</th>
+          <th class="num" data-sortable>t-stat</th>
+          <th class="num" data-sortable>FDR q-val</th>
+          <th class="num" data-sortable>Transfer Entropy</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in fdr_causality.top_fdr_edges %}
+        <tr>
+          <td>
+            <a href="/companies/{{ e.src }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ e.src }}</a>
+            <span class="muted"> &rarr; </span>
+            <a href="/companies/{{ e.dst }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ e.dst }}</a>
+            <div class="muted" style="font-size:10.5px;">{{ e.src_hub | human_hub }} &rarr; {{ e.dst_hub | human_hub }}</div>
+          </td>
+          <td class="muted" style="font-size:11.5px;">{{ e.relation.replace('_', ' ') | title }}</td>
+          <td class="num mono {{ 'pos' if e.granger_beta >= 0 else 'neg' }}" style="font-weight:700;">{{ "%+.4f"|format(e.granger_beta) }}</td>
+          <td class="num mono">{{ "%+.2f"|format(e.t_stat) }}</td>
+          <td class="num mono pos">{{ "%.4f"|format(e.fdr_q_value) }}</td>
+          <td class="num mono">{{ "%.4f"|format(e.transfer_entropy_bits) }} bits</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
 {% endblock %}

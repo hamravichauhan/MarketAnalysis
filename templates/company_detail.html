@@ -534,6 +534,13 @@
         {% endif %}
       </p>
       {% endif %}
+      {% if conformal_band and conformal_band.next_day_band_pct %}
+      <p class="muted" style="font-size:12px; margin:6px 0 0;">
+        Split conformal <strong>{{ conformal_band.target_coverage_pct }}%</strong> next-day band:
+        <strong class="mono">{{ conformal_band.next_day_band_pct[0] | fmt_spct(2) }} to {{ conformal_band.next_day_band_pct[1] | fmt_spct(2) }}</strong>
+        ({{ "%.2f"|format(conformal_band.conformal_atr_mult) }}&times; ATR-14, N={{ conformal_band.calibration_days }}d).
+      </p>
+      {% endif %}
       {% if risk_profile.seasonality_chart %}
       <details class="clean-details" style="margin-top:8px;">
         <summary>12-month seasonality chart (5Y median %)</summary>

@@ -52,6 +52,7 @@ import v8_analytics
 import v8_digest
 import v8_events
 import v8_intel
+import v8_research_engine
 import v8_risk
 import semantic_index
 from playground import (
@@ -1182,8 +1183,9 @@ def macro_page(request: Request):
         })
 
     breadth = mem_cached("v8_global_breadth", 120.0, v8_analytics.build_global_market_breadth)
+    cusum_breaks = mem_cached("v9_cusum_breaks", 300.0, v8_research_engine.detect_cusum_structural_breaks)
     ctx = _base_ctx(request, "macro")
-    ctx.update({"snapshot": snapshot, "charts": charts, "breadth": breadth})
+    ctx.update({"snapshot": snapshot, "charts": charts, "breadth": breadth, "cusum_breaks": cusum_breaks})
     return templates.TemplateResponse(request, "macro.html", ctx)
 
 
@@ -1493,6 +1495,7 @@ def company_detail_page(request: Request, ticker: str, range: str = Query("1y"))
         "company_track_record": v8_analytics.build_company_track_record(int(comp["id"]), ticker=comp["ticker"]),
         "risk_profile": v8_risk.compute_company_risk_profile(int(comp["id"])),
         "peer_snapshot": v8_risk.build_peer_comparison_snapshot(int(comp["id"]), tracked_comps),
+        "conformal_band": mem_cached(f"v9_conformal:{comp['ticker']}", 300.0, lambda: v8_research_engine.compute_split_conformal_band(comp["ticker"], alpha=0.20)),
     })
     return templates.TemplateResponse(request, "company_detail.html", ctx)
 
@@ -2187,6 +2190,7 @@ def daily_proof_page(request: Request):
 def signal_lab_page(request: Request, horizon: Optional[int] = Query(None)):
     lab = mem_cached(f"lab_metrics:{horizon or 'all'}", 90.0, lambda: compute_signal_lab_metrics(horizon=horizon))
     calibration = mem_cached("v8_calibration_report", 90.0, v8_analytics.build_forward_calibration_report)
+    v9_metrics = mem_cached("v9_rank_ic_brier", 120.0, v8_research_engine.compute_rank_ic_and_brier)
     src_chart = json.dumps({
         "type": "bar",
         "labels": [b["label"] for b in lab["by_source"][:8]],
@@ -2202,6 +2206,7 @@ def signal_lab_page(request: Request, horizon: Optional[int] = Query(None)):
     ctx.update({
         "lab": lab,
         "calibration": calibration,
+        "v9_metrics": v9_metrics,
         "selected_horizon": horizon,
         "src_chart_json": src_chart,
         "hub_chart_json": hub_chart,
@@ -2613,8 +2618,9 @@ def quant_lab_page(request: Request, corr_window: int = Query(90), hz: int = Que
 def radar_page(request: Request):
     radar = mem_cached("v8_radar", 120.0, v8_intel.build_divergence_and_ripple_radar)
     rrg = mem_cached("v8_rrg", 300.0, v8_risk.build_relative_strength_matrix)
+    fdr_causality = mem_cached("v9_fdr_causality", 600.0, v8_research_engine.discover_fdr_supply_chain_causality)
     ctx = _base_ctx(request, "radar")
-    ctx.update({"radar": radar, "rrg": rrg})
+    ctx.update({"radar": radar, "rrg": rrg, "fdr_causality": fdr_causality})
     return templates.TemplateResponse(request, "radar.html", ctx)
 
 
@@ -2632,10 +2638,12 @@ def api_v8_rrg():
 def portfolio_lab_page(request: Request, tickers: str = Query("NVDA,TSM,ASML.AS,TCS.NS,XOM")):
     tk_list = [x.strip().upper() for x in (tickers or "").split(",") if x.strip()][:12]
     pf = v8_risk.analyze_portfolio_stress(tk_list)
+    hrp = v8_research_engine.compute_hrp_weights(tk_list) if len(tk_list) >= 2 else {}
     ctx = _base_ctx(request, "portfolio")
     ctx.update({
         "tickers_str": ", ".join(tk_list),
         "pf": pf,
+        "hrp": hrp,
         "pf_chart_json": json.dumps(pf.get("equity_chart", {})) if pf.get("count") else "{}",
     })
     return templates.TemplateResponse(request, "portfolio.html", ctx)
@@ -2682,6 +2690,32 @@ def api_v8_earnings_study():
 @app.get("/api/v8/macro-analogs")
 def api_v8_macro_analogs(top_k: int = Query(5, ge=3, le=10)):
     return mem_cached(f"v8_macro_analogs:{top_k}", 300.0, lambda: v8_analogs.find_macro_regime_analogs(top_k=top_k))
+
+
+@app.get("/api/v9/metrics")
+def api_v9_metrics():
+    return mem_cached("v9_rank_ic_brier", 120.0, v8_research_engine.compute_rank_ic_and_brier)
+
+
+@app.get("/api/v9/supply-causality")
+def api_v9_supply_causality():
+    return mem_cached("v9_fdr_causality", 600.0, v8_research_engine.discover_fdr_supply_chain_causality)
+
+
+@app.get("/api/v9/cusum")
+def api_v9_cusum():
+    return mem_cached("v9_cusum_breaks", 300.0, v8_research_engine.detect_cusum_structural_breaks)
+
+
+@app.get("/api/v9/hrp")
+def api_v9_hrp(tickers: str = Query("NVDA,TSM,ASML.AS,TCS.NS,XOM")):
+    tk_list = [x.strip().upper() for x in (tickers or "").split(",") if x.strip()][:10]
+    return v8_research_engine.compute_hrp_weights(tk_list)
+
+
+@app.get("/api/v9/conformal/{ticker}")
+def api_v9_conformal(ticker: str, alpha: float = Query(0.20, ge=0.05, le=0.50)):
+    return v8_research_engine.compute_split_conformal_band(ticker, alpha=alpha)
 
 
 @app.get("/api/v8/event-study.csv", response_class=PlainTextResponse)

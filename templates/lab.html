@@ -68,6 +68,39 @@
   </div>
 </div>
 {% else %}
+  {% if v9_metrics and not v9_metrics.error %}
+  <div class="card" style="margin-bottom:20px;">
+    <div class="card-title">
+      <span>Proper scoring &amp; institutional diagnostics (V9)</span>
+      <span class="dir-pill {% if v9_metrics.brier_skill_score > 0 %}up{% else %}mixed{% endif %}" style="font-size:11px;">
+        {% if v9_metrics.brier_skill_score > 0 %}Positive calibration skill{% else %}Needs shrinkage (early N={{ v9_metrics.n_settled }}){% endif %}
+      </span>
+    </div>
+    <div class="metric-strip" style="margin:6px 0 6px;">
+      <div class="metric-cell">
+        <div class="metric-lbl">Spearman Rank IC <span class="tip-icon" tabindex="0" data-tip="Rank correlation between predicted match strength and realized directional excess alpha. Institutional equity signals typically show +0.02 to +0.07.">?</span></div>
+        <div class="metric-val mono {{ 'pos' if (v9_metrics.rank_ic_strength or 0) > 0 else 'neg' }}">{{ "%+.4f"|format(v9_metrics.rank_ic_strength) if v9_metrics.rank_ic_strength is not none else "—" }}</div>
+        <div class="metric-sub">Confluence IC: {{ "%+.4f"|format(v9_metrics.rank_ic_confluence) if v9_metrics.rank_ic_confluence is not none else "—" }}</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-lbl">Brier Score <span class="tip-icon" tabindex="0" data-tip="Strictly proper scoring rule for probability accuracy (lower is better; 0.0 is perfect). Must beat the naive base-rate Brier to prove genuine skill.">?</span></div>
+        <div class="metric-val mono">{{ "%.4f"|format(v9_metrics.brier_score) }}</div>
+        <div class="metric-sub">Base-rate ref: {{ "%.4f"|format(v9_metrics.brier_baseline) }}</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-lbl">Brier Skill Score</div>
+        <div class="metric-val mono {{ 'pos' if v9_metrics.brier_skill_score > 0 else 'neg' }}">{{ "%+.4f"|format(v9_metrics.brier_skill_score) }}</div>
+        <div class="metric-sub">&gt; 0 beats base-rate guessing</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-lbl">Fundamental Law IR</div>
+        <div class="metric-val mono {{ 'pos' if (v9_metrics.fundamental_law_ir_250bets or 0) > 0 else 'neg' }}">{{ "%+.2f"|format(v9_metrics.fundamental_law_ir_250bets) if v9_metrics.fundamental_law_ir_250bets is not none else "—" }}</div>
+        <div class="metric-sub">IC &times; &radic;250 annual bets</div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   {% if calibration and calibration.total_settled > 0 %}
   <div class="card" style="margin-bottom:20px;">
     <div class="card-title">
