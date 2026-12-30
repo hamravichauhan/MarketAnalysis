@@ -261,7 +261,11 @@
   <div class="pager-bar">
     <span class="muted" style="font-size:12.5px;">Page <strong>{{ pager.page }}</strong> of {{ pager.total_pages }} ({{ pager.total | fmt_num }} stories)</span>
     <div class="pager-links">
-      <a href="/?page={{ pager.page - 1 }}{{ qs_base }}" class="pager-btn {% if not pager.has_prev %}disabled{% endif %}">&larr; Prev</a>
+      {% if pager.has_prev %}
+      <a href="/?page={{ pager.page - 1 }}{{ qs_base }}" class="pager-btn">&larr; Prev</a>
+      {% else %}
+      <span class="pager-btn disabled" aria-disabled="true">&larr; Prev</span>
+      {% endif %}
       {% for pn in pager.pages %}
       <a href="/?page={{ pn }}{{ qs_base }}" class="pager-btn {% if pn == pager.page %}active{% endif %}">{{ pn }}</a>
       {% endfor %}

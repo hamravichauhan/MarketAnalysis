@@ -223,4 +223,91 @@
 </section>
 {% endif %}
 
+<!-- EARNINGS REACTION & POST-EARNINGS DRIFT STUDY -->
+{% if earnings_study and earnings_study.events_evaluated %}
+<section class="card" style="margin-top:22px; overflow:hidden;" aria-label="Earnings reaction and post-earnings drift study">
+  <div class="section-label" style="margin-top:0;">
+    <span>Earnings reaction &amp; post-earnings drift (N={{ earnings_study.events_evaluated }} stored dates)</span>
+  </div>
+  <div class="metric-strip" style="margin:6px 0 12px;">
+    <div class="metric-cell">
+      <div class="metric-lbl">Pre-5D Drift</div>
+      <div class="metric-val">{{ earnings_study.pre_5d.median_pct | fmt_spct(2) }}</div>
+      <div class="muted" style="font-size:11px;">Avg |move|: {{ "%.2f%%"|format(earnings_study.pre_5d.abs_median_pct) if earnings_study.pre_5d.abs_median_pct is not none else "—" }}</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Post-1D Reaction</div>
+      <div class="metric-val">{{ earnings_study.post_1d.median_pct | fmt_spct(2) }}</div>
+      <div class="muted" style="font-size:11px;">Avg |move|: {{ "%.2f%%"|format(earnings_study.post_1d.abs_median_pct) if earnings_study.post_1d.abs_median_pct is not none else "—" }}</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Post-5D Drift</div>
+      <div class="metric-val">{{ earnings_study.post_5d.median_pct | fmt_spct(2) }}</div>
+      <div class="muted" style="font-size:11px;">{{ "%.1f%%"|format(earnings_study.post_5d.win_pct) if earnings_study.post_5d.win_pct is not none else "—" }} up (N={{ earnings_study.post_5d.n }})</div>
+    </div>
+    <div class="metric-cell">
+      <div class="metric-lbl">Post-20D Drift</div>
+      <div class="metric-val">{{ earnings_study.post_20d.median_pct | fmt_spct(2) }}</div>
+      <div class="muted" style="font-size:11px;">Median surprise: {{ "%.2f"|format(earnings_study.median_surprise_sigma) if earnings_study.median_surprise_sigma is not none else "—" }}&sigma;</div>
+    </div>
+  </div>
+  {% if earnings_study.biggest_moves %}
+  <div class="table-wrap" style="box-shadow:none; overflow-x:auto;">
+    <table class="data-table compact-table">
+      <thead>
+        <tr><th>Company</th><th>Date</th><th class="num">Pre-5D</th><th class="num">Post-1D</th><th class="num">Surprise (&sigma;)</th><th class="num">Post-20D</th></tr>
+      </thead>
+      <tbody>
+        {% for bm in earnings_study.biggest_moves[:6] %}
+        <tr>
+          <td><a href="/companies/{{ bm.ticker }}" class="mono" style="font-weight:700; text-decoration:underline;">{{ bm.ticker }}</a> <span class="muted" style="font-size:11px;">{{ bm.hub | human_hub }}</span></td>
+          <td class="mono muted" style="font-size:11.5px;">{{ bm.earnings_date }}</td>
+          <td class="num mono muted">{{ bm.pre_5d_pct | fmt_spct(1) }}</td>
+          <td class="num mono {{ 'pos' if (bm.post_1d_pct or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ bm.post_1d_pct | fmt_spct(2) }}</td>
+          <td class="num mono">{{ "%.2f"|format(bm.surprise_sigma) if bm.surprise_sigma is not none else "—" }}&sigma;</td>
+          <td class="num mono {{ 'pos' if (bm.post_20d_pct or 0) >= 0 else 'neg' }}">{{ bm.post_20d_pct | fmt_spct(1) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+<!-- 5-YEAR MACRO REGIME ANALOG FINDER -->
+{% if macro_analogs and macro_analogs.analogs %}
+<section class="card" style="margin-top:22px; overflow:hidden;" aria-label="5-year macro regime analog finder">
+  <div class="section-label" style="margin-top:0;">
+    <span>Closest past macro regimes to today ({{ macro_analogs.today_date }})</span>
+    <span class="tip-icon" tabindex="0" data-tip="Standardized Euclidean distance across VIX, US 10Y Yield, DXY, Brent Oil, Copper, and S&P 20D return over {{ macro_analogs.window_days }} historical days.">?</span>
+  </div>
+  <p class="muted" style="font-size:12.5px; margin:0 0 10px;">
+    Today: VIX <strong>{{ macro_analogs.today_vector.vix }}</strong> &middot; US 10Y <strong>{{ macro_analogs.today_vector.us10y }}%</strong> &middot; DXY <strong>{{ macro_analogs.today_vector.dxy }}</strong> &middot; Brent <strong>${{ macro_analogs.today_vector.brent }}</strong> &middot; Copper <strong>${{ macro_analogs.today_vector.copper }}</strong>.
+    Analog median next outcome: S&amp;P 500 <strong class="{{ 'pos' if (macro_analogs.median_outcomes.spx_20d_pct or 0) >= 0 else 'neg' }}">{{ macro_analogs.median_outcomes.spx_20d_pct | fmt_spct(2) }} (20D)</strong> / <strong>{{ macro_analogs.median_outcomes.spx_60d_pct | fmt_spct(2) }} (60D)</strong> &middot; Nifty 50 <strong>{{ macro_analogs.median_outcomes.nifty_60d_pct | fmt_spct(2) }} (60D)</strong>.
+  </p>
+  <div class="table-wrap" style="box-shadow:none; overflow-x:auto;">
+    <table class="data-table compact-table">
+      <thead>
+        <tr><th>Past Date</th><th class="num">Similarity</th><th class="num">VIX</th><th class="num">US 10Y</th><th class="num">Brent</th><th class="num">S&amp;P +20D</th><th class="num">S&amp;P +60D</th><th class="num">Nifty +60D</th></tr>
+      </thead>
+      <tbody>
+        {% for an in macro_analogs.analogs %}
+        <tr>
+          <td class="mono" style="font-weight:700;">{{ an.date }}</td>
+          <td class="num mono">{{ "%.1f%%"|format(an.similarity_pct) }}</td>
+          <td class="num mono muted">{{ "%.1f"|format(an.vix) }}</td>
+          <td class="num mono muted">{{ "%.2f%%"|format(an.us10y) }}</td>
+          <td class="num mono muted">${{ "%.1f"|format(an.brent) }}</td>
+          <td class="num mono {{ 'pos' if (an.fwd_spx_20d or 0) >= 0 else 'neg' }}" style="font-weight:700;">{{ an.fwd_spx_20d | fmt_spct(2) }}</td>
+          <td class="num mono {{ 'pos' if (an.fwd_spx_60d or 0) >= 0 else 'neg' }}">{{ an.fwd_spx_60d | fmt_spct(2) }}</td>
+          <td class="num mono {{ 'pos' if (an.fwd_nifty_60d or 0) >= 0 else 'neg' }}">{{ an.fwd_nifty_60d | fmt_spct(2) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
 {% endblock %}

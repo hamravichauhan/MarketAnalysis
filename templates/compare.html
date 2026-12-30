@@ -413,7 +413,7 @@
         <td class="num"><span class="pos">{{ s.tailwind_dossiers }}</span> / <span class="neg">{{ s.headwind_dossiers }}</span></td>
         <td class="mono" style="font-size:11.5px;">
           <div class="pos">&uarr; {{ s.top_leader }}</div>
-          <div class="neg">&darr; {{ s.top_laggard }}</div>
+          <div class="neg">&darr; {{ s.top_laggard | replace('(-0.0%)', '(0.0%)') }}</div>
         </td>
         <td>
           {% if top4_urls and s.key in top4_urls %}

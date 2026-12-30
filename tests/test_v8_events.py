@@ -121,3 +121,15 @@ def test_event_study_digest_and_company_routes(ev_env):
     assert r_co.status_code == 200
     assert "underwater drawdown chart" in r_co.text
     assert "Peer snapshot" in r_co.text
+
+    assert app_mod._fmt_spct(-0.04, 1) == "+0.0%"
+    assert app_mod._fmt_spct(-0.004, 2) == "+0.00%"
+    assert app_mod._fmt_spct(3.456, 2) == "+3.46%"
+    assert app_mod._fmt_spct(None) == "—"
+
+    assert client.get("/api/v8/earnings-study").status_code == 200
+    assert client.get("/api/v8/macro-analogs").status_code == 200
+    # Verify homepage page 1 never emits broken /?page=0 link
+    r_home = client.get("/")
+    assert r_home.status_code == 200
+    assert "/?page=0" not in r_home.text

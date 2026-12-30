@@ -85,21 +85,21 @@
           {% else %}&mdash;{% endif %}
         </td>
         <td class="num mono {{ 'pos' if (r.return_1d_pct or 0) >= 0 else 'neg' }}" data-sort="{{ r.return_1d_pct if r.return_1d_pct is not none else -999 }}">
-          {{ "%+.2f%%"|format(r.return_1d_pct) if r.return_1d_pct is not none else "—" }}
+          {{ r.return_1d_pct | fmt_spct(2) }}
         </td>
         <td class="num" data-sort="{{ r.surprise_sigma | abs if r.surprise_sigma is not none else 0 }}">
           {% if r.surprise_sigma is not none %}
-          <span class="dir-pill {% if r.surprise_sigma|abs >= 1.2 %}mixed{% else %}neutral{% endif %}" style="font-size:11px; padding:1px 6px;">{{ "%+.2f"|format(r.surprise_sigma) }}</span>
+          <span class="dir-pill {% if r.surprise_sigma|abs >= 1.2 %}mixed{% else %}neutral{% endif %}" style="font-size:11px; padding:1px 6px;">{{ "%+.2f"|format(0.0 if (r.surprise_sigma | abs) < 0.005 else r.surprise_sigma) }}</span>
           {% else %}&mdash;{% endif %}
         </td>
         <td class="num mono {{ 'pos' if (r.return_20d_pct or 0) >= 0 else 'neg' }}" data-sort="{{ r.return_20d_pct if r.return_20d_pct is not none else -999 }}">
-          {{ "%+.1f%%"|format(r.return_20d_pct) if r.return_20d_pct is not none else "—" }}
+          {{ r.return_20d_pct | fmt_spct(1) }}
         </td>
         <td class="num mono {{ 'pos' if (r.return_1y_pct or 0) >= 0 else 'neg' }}" data-sort="{{ r.return_1y_pct if r.return_1y_pct is not none else -999 }}">
-          {{ "%+.1f%%"|format(r.return_1y_pct) if r.return_1y_pct is not none else "—" }}
+          {{ r.return_1y_pct | fmt_spct(1) }}
         </td>
         <td class="num mono {{ 'pos' if (r.dist_200d_pct or 0) >= 0 else 'neg' }}" data-sort="{{ r.dist_200d_pct if r.dist_200d_pct is not none else -999 }}">
-          {{ "%+.1f%%"|format(r.dist_200d_pct) if r.dist_200d_pct is not none else "—" }}
+          {{ r.dist_200d_pct | fmt_spct(1) }}
         </td>
         <td class="num mono muted" data-sort="{{ r.news_zscore | abs if r.news_zscore is not none else 0 }}">
           {{ "%+.1fx"|format(r.news_zscore) if r.news_zscore is not none else "—" }}

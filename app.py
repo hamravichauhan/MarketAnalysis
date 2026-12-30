@@ -47,6 +47,7 @@ from impact import preview_exposed_companies
 from local_models import get_space_role, model_ram_budget_report
 import quant_engine
 import daily_sim
+import v8_analogs
 import v8_analytics
 import v8_digest
 import v8_events
@@ -558,8 +559,21 @@ def _ordinal(val: Any) -> str:
     return f"{n}{sfx}"
 
 
+def _fmt_spct(val: Any, digits: int = 1) -> str:
+    if val is None or val == "":
+        return "—"
+    try:
+        v = float(val)
+    except Exception:
+        return "—"
+    if abs(v) < (0.5 * (10 ** -digits)):
+        v = 0.0
+    return f"{v:+.{digits}f}%"
+
+
 templates.env.filters["human_dir"] = _human_dir
 templates.env.filters["ordinal"] = _ordinal
+templates.env.filters["fmt_spct"] = _fmt_spct
 templates.env.filters["human_fresh"] = _human_fresh
 templates.env.filters["human_regime"] = _human_regime
 templates.env.filters["human_order"] = _human_order
@@ -2643,6 +2657,8 @@ def event_study_page(
         lambda: v8_events.run_macro_event_study(series_key=sk, direction=dr, threshold_sigma=sg),
     )
     ins_study = mem_cached("v8_insider_study", 300.0, v8_events.build_insider_efficacy_study)
+    earn_study = mem_cached("v8_earnings_study", 300.0, v8_analogs.build_earnings_reaction_study)
+    macro_analogs = mem_cached("v8_macro_analogs", 300.0, lambda: v8_analogs.find_macro_regime_analogs(top_k=5))
     ctx = _base_ctx(request, "event_study")
     ctx.update({
         "triggers": v8_events.get_trigger_options(),
@@ -2652,8 +2668,20 @@ def event_study_page(
         "study": study,
         "path_chart_json": json.dumps(study.get("path_chart", {})) if study.get("event_count") else "{}",
         "insider_study": ins_study,
+        "earnings_study": earn_study,
+        "macro_analogs": macro_analogs,
     })
     return templates.TemplateResponse(request, "event_study.html", ctx)
+
+
+@app.get("/api/v8/earnings-study")
+def api_v8_earnings_study():
+    return mem_cached("v8_earnings_study", 300.0, v8_analogs.build_earnings_reaction_study)
+
+
+@app.get("/api/v8/macro-analogs")
+def api_v8_macro_analogs(top_k: int = Query(5, ge=3, le=10)):
+    return mem_cached(f"v8_macro_analogs:{top_k}", 300.0, lambda: v8_analogs.find_macro_regime_analogs(top_k=top_k))
 
 
 @app.get("/api/v8/event-study")
