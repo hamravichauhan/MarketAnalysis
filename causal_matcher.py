@@ -12,7 +12,7 @@ Maps high-signal Tier A++ events & Tier B official filings to watchlist companie
 
 import json
 import re
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Set, Tuple
 
 import local_models
 from db import get_db_connection, init_db, utc_now_iso
@@ -70,6 +70,18 @@ def infer_direct_direction(title: str, summary: str = "") -> str:
     return "MIXED"
 
 
+_CHANNEL_TO_MACRO_SERIES = {
+    "brent_crude": "BRENT",
+    "lng_natgas": "NATGAS",
+    "gold": "GOLD",
+    "copper_metals": "COPPER",
+    "us_10y_yield": "US10Y",
+    "usd_inr": "USD_INR",
+    "usd_jpy": "USD_JPY",
+    "eur_usd": "EUR_USD",
+}
+
+
 def _load_company_graph(conn) -> tuple:
     rows = conn.execute(
         """
@@ -81,6 +93,17 @@ def _load_company_graph(conn) -> tuple:
         WHERE c.active = 1
         """
     ).fetchall()
+    betas_by_cid: Dict[int, Dict[str, Tuple[float, float]]] = {}
+    try:
+        for br in conn.execute(
+            "SELECT company_id, macro_series_key, beta, corr_r FROM company_macro_betas"
+        ).fetchall():
+            betas_by_cid.setdefault(int(br["company_id"]), {})[str(br["macro_series_key"])] = (
+                float(br["beta"] or 0.0),
+                float(br["corr_r"] or 0.0),
+            )
+    except Exception:
+        pass
     by_ticker: Dict[str, Dict[str, Any]] = {}
     all_cos: List[Dict[str, Any]] = []
     for r in rows:
@@ -90,6 +113,7 @@ def _load_company_graph(conn) -> tuple:
         d["upstream"] = _jlist(d["upstream_suppliers_json"])
         d["downstream"] = _jlist(d["downstream_customers_json"])
         d["competitors"] = _jlist(d["direct_competitors_json"])
+        d["emp_betas"] = betas_by_cid.get(int(d["id"]), {})
         by_ticker[d["ticker"]] = d
         all_cos.append(d)
     return all_cos, by_ticker
@@ -98,9 +122,9 @@ def _load_company_graph(conn) -> tuple:
 def match_events_and_filings(
     *,
     db_path: str = "",
-    min_event_impact: int = 48,
-    max_events: int = 80,
-    max_filings: int = 80,
+    min_event_impact: int = 42,
+    max_events: int = 240,
+    max_filings: int = 140,
 ) -> Dict[str, int]:
     """
     Runs deterministic 1st-Order & 2nd-Order causal matching across high-signal events
@@ -274,24 +298,40 @@ def match_events_and_filings(
                                         source_tier=tier,
                                     )
 
-            # 2b. 2nd-Order Directional Macro Channel Propagation
+            # 2b. 2nd-Order Directional Macro Channel Propagation (with Empirical 252D Beta Weighting!)
+            ev_sectors = {s.lower() for s in _jlist(ev.get("sectors_json"))}
             for ch in channels:
                 ch_dir = str(ch_dirs.get(ch) or "NEUTRAL")
                 if ch_dir not in ("UP", "DOWN"):
                     continue
-                # Link top sensitive companies (|w| == 2, or |w| == 1 when in event hub)
+                mkey = _CHANNEL_TO_MACRO_SERIES.get(ch, "")
                 scored_cands = []
                 for c in companies:
                     if c["ticker"] in direct_matched_tickers:
                         continue
                     w = int(c["sens"].get(ch) or 0)
+                    sec_low = str(c.get("sector") or "").lower()
+                    # Block noisy tariffs/coal/commodity spills into unrelated banks/telecom unless |w| == 2
+                    if ch in ("tariffs_trade", "brent_crude", "lng_natgas", "copper_metals") and abs(w) < 2:
+                        if any(k in sec_low for k in ("bank", "telecom")) and sec_low not in ev_sectors:
+                            continue
                     if abs(w) < 2 and not (abs(w) == 1 and c["hub"] in ev_hubs):
                         continue
                     eff_dir = ("TAILWIND" if w > 0 else "HEADWIND") if ch_dir == "UP" else ("HEADWIND" if w > 0 else "TAILWIND")
-                    conf = min(90, 52 + abs(w) * 12 + (8 if c["hub"] in ev_hubs else 0) + int(imp * 0.12))
+                    conf = 52 + abs(w) * 12 + (8 if c["hub"] in ev_hubs else 0) + int(imp * 0.12)
+                    # Blend empirical 252D Ridge beta / correlation agreement!
+                    if mkey and mkey in c.get("emp_betas", {}):
+                        emp_beta, emp_r = c["emp_betas"][mkey]
+                        if abs(emp_r) >= 0.12:
+                            agrees = (emp_beta > 0 and w > 0) or (emp_beta < 0 and w < 0)
+                            if agrees:
+                                conf += min(10, int(round(abs(emp_r) * 18)))
+                            elif abs(emp_r) >= 0.22:
+                                conf -= min(12, int(round(abs(emp_r) * 20)))
+                    conf = max(45, min(92, conf))
                     scored_cands.append((conf, c, eff_dir))
                 scored_cands.sort(key=lambda x: (-x[0], x[1]["ticker"]))
-                for conf, c, eff_dir in scored_cands[:5]:
+                for conf, c, eff_dir in scored_cands[:6]:
                     _save_link(
                         link_key=f"ev:{eid}|co:{c['id']}|MACRO_CHANNEL|{ch}",
                         event_cluster_id=eid,
@@ -303,6 +343,31 @@ def match_events_and_filings(
                         via_company_ticker="",
                         confidence=conf,
                         direction=eff_dir,
+                        source_origin=primary_origin,
+                        source_tier=tier,
+                    )
+
+            # 2c. Sector-Direct Catalyst Link (high-impact event tagged to a sector hits top hub leaders)
+            if imp >= 56 and ev_sectors and direct_dir in ("TAILWIND", "HEADWIND"):
+                sec_hits = []
+                for c in companies:
+                    if c["ticker"] in direct_matched_tickers:
+                        continue
+                    c_sec = str(c.get("sector") or "").lower()
+                    if c_sec in ev_sectors and (not ev_hubs or c["hub"] in ev_hubs):
+                        sec_hits.append(c)
+                for c in sec_hits[:4]:
+                    _save_link(
+                        link_key=f"ev:{eid}|co:{c['id']}|SECTOR_CATALYST",
+                        event_cluster_id=eid,
+                        filing_id=None,
+                        company_id=int(c["id"]),
+                        order_type="2ND_ORDER",
+                        match_pathway="MACRO_CHANNEL",
+                        matched_channel=channels[0] if channels else "sector_catalyst",
+                        via_company_ticker="",
+                        confidence=min(80, 56 + int(imp * 0.22)),
+                        direction=direct_dir,
                         source_origin=primary_origin,
                         source_tier=tier,
                     )

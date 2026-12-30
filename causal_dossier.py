@@ -99,6 +99,8 @@ def select_primary_mechanism(link: Dict[str, Any]) -> str:
     pathway = str(link["match_pathway"])
     ch = str(link["matched_channel"] or "").lower()
     direction = str(link["inferred_direction"])
+    sec_low = str(link.get("sector") or "").lower()
+    is_fin_or_tech = any(k in sec_low for k in ("bank", "financ", "insur", "telecom", "big tech", "software", "it "))
 
     if pathway == "COMPETITOR_SUB":
         return "COMPETITOR_SUBSTITUTION"
@@ -118,6 +120,8 @@ def select_primary_mechanism(link: Dict[str, Any]) -> str:
     if ch in ("usd_inr", "eur_usd", "usd_jpy", "usd_cny"):
         return "FX_TAILWIND" if direction == "TAILWIND" else "FX_HEADWIND"
     if ch in ("brent_crude", "lng_natgas", "gold"):
+        if is_fin_or_tech:
+            return "RATE_SENSITIVITY"
         return "MARGIN_EXPANSION" if direction == "TAILWIND" else "INPUT_COST_SQUEEZE"
     if ch == "freight_red_sea":
         return "MARGIN_EXPANSION" if direction == "TAILWIND" else "SUPPLY_DISRUPTION"
@@ -126,6 +130,8 @@ def select_primary_mechanism(link: Dict[str, Any]) -> str:
     if ch in ("ai_capex", "defense_spend"):
         return "DEMAND_SURGE" if direction == "TAILWIND" else "DEMAND_CONTRACTION"
     if ch == "tariffs_trade":
+        if is_fin_or_tech:
+            return "EXPORT_RESTRICTION" if direction == "HEADWIND" else "DEMAND_SURGE"
         return "INPUT_COST_SQUEEZE" if direction == "HEADWIND" else "DEMAND_SURGE"
 
     return "DEMAND_SURGE" if direction == "TAILWIND" else ("REGULATORY_HIT" if direction == "HEADWIND" else "SUPPLY_DISRUPTION")
@@ -320,6 +326,9 @@ def generate_causal_dossiers(
                     signals_ctx.append({"title": headline, "summary": src_summary, "published_at": str(fl["filing_date"])})
 
             if not headline:
+                continue
+            from connectors.india_filings import is_boilerplate_filing
+            if is_boilerplate_filing(headline, src_summary):
                 continue
 
             # Latest OHLCV for Priced-In Check
