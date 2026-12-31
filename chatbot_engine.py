@@ -196,10 +196,11 @@ def _collect_numbers_from_text(text: str) -> Tuple[List[float], List[str]]:
 
 def _try_layer2_local_llm(question: str, verified_answer: str) -> Tuple[str, str]:
     """
-    Optional Layer 2 polish via a locally configured GGUF model on Space 2.
-    Strictly disabled unless `CAUSAL_CHAT_LLM=1`, `local_models_enabled()` is True,
-    NOT in testing mode, and `llama_cpp` + `CAUSAL_GGUF_PATH` exist locally.
-    Verified by `verifier.check_text_grounded()` so ZERO invented numbers/dates pass.
+    Optional Layer 2 conversational AI polish via open-weight local models on Space 2:
+      1. Native Hugging Face `Qwen/Qwen2.5-3B-Instruct` (`local_models.answer_chat_with_qwen`)
+      2. Optional local `.gguf` fallback (`CAUSAL_GGUF_PATH`) if configured
+    Every single number/date in the rewritten output MUST pass `verifier.check_text_grounded()`.
+    Falls back seamlessly to Layer 1 on any error, disabled flag, or ungrounded number/date.
     """
     if _cfg.is_testing_mode():
         return verified_answer, "layer1_verified"
@@ -207,6 +208,17 @@ def _try_layer2_local_llm(question: str, verified_answer: str) -> Tuple[str, str
         return verified_answer, "layer1_verified"
     if not local_models.local_models_enabled():
         return verified_answer, "layer1_verified"
+
+    gt_nums, gt_dates = _collect_numbers_from_text(verified_answer)
+
+    # Path A: Native HF Qwen (already shipped in Space 2 requirements!)
+    hf_cand = local_models.answer_chat_with_qwen(question, verified_answer)
+    if hf_cand:
+        ok, _bad = verifier.check_text_grounded(hf_cand, gt_nums, gt_dates)
+        if ok:
+            return hf_cand, "layer2_qwen_verified"
+
+    # Path B: Optional local GGUF fallback
     gguf_path = os.getenv("CAUSAL_GGUF_PATH", "").strip()
     if not gguf_path or not os.path.exists(gguf_path):
         return verified_answer, "layer1_verified"
@@ -226,8 +238,6 @@ def _try_layer2_local_llm(question: str, verified_answer: str) -> Tuple[str, str
         cand = str(out["choices"][0]["text"] or "").strip()
         if not cand or len(cand) < 20:
             return verified_answer, "layer1_verified"
-
-        gt_nums, gt_dates = _collect_numbers_from_text(verified_answer)
         ok, _bad = verifier.check_text_grounded(cand, gt_nums, gt_dates)
         if not ok:
             return verified_answer, "layer1_verified"
@@ -471,6 +481,23 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
                 "answer": "\n".join(lines),
                 "links": [{"label": "Explore Event study", "href": f"/event-study?series={trig}&dir={d_dir}&sigma=2.0"}],
             }
+
+    # 7B. Earnings reaction study / upcoming earnings
+    elif "earning" in q_low:
+        ea = v8_analogs.build_earnings_reaction_study(db_path=db_path)
+        rd = v8_intel.build_divergence_and_ripple_radar(db_path=db_path)
+        lines = [f"**Earnings Reaction Study (`N={ea['events_evaluated']}` stored dates)**"]
+        lines.append(f"- **Pre-5D median:** `{ea['pre_5d']['median_pct']}%` · **Post-1D median:** `{ea['post_1d']['median_pct']}%` (avg move `{ea['post_1d']['abs_median_pct']}%`) · **Post-5D:** `{ea['post_5d']['median_pct']}%` (`{ea['post_5d']['win_pct']}%` up)")
+        if rd.get("upcoming_earnings"):
+            lines.append("- **Next upcoming dates:** " + ", ".join(f"`{e['ticker']}` ({e['earnings_date']})" for e in rd["upcoming_earnings"][:5]))
+        result = {
+            "intent": "earnings_study",
+            "answer": "\n".join(lines),
+            "links": [
+                {"label": "Open Event study", "href": "/event-study"},
+                {"label": "Open Radar", "href": "/radar"},
+            ],
+        }
 
     # 8. Market Mood / Breadth / CUSUM / VIX
     elif any(k in q_low for k in ("market mood", "regime", "breadth", "cusum", "today", "overview", "macro", "vix", "summary", "how are markets")):

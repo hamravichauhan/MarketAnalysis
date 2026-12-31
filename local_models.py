@@ -568,6 +568,80 @@ def synthesize_dossier_with_qwen(
     return results
 
 
+_CHAT_QWEN_CACHE: Dict[str, Any] = {"model_id": "", "tokenizer": None, "model": None}
+
+
+def answer_chat_with_qwen(
+    question: str,
+    verified_facts: str,
+    *,
+    model_id: str = "",
+    max_new_tokens: int = 240,
+) -> Optional[str]:
+    """
+    Layer 2 conversational AI polishing via open-weight local HF `Qwen/Qwen2.5-3B-Instruct`
+    (zero external APIs, $0/month) running on Space 2 ZeroGPU A10G or CPU.
+
+    Caller MUST verify output with `verifier.check_text_grounded()` against
+    numbers/dates from `verified_facts` before displaying to any user.
+    """
+    if _cfg.is_testing_mode() or not local_models_enabled():
+        return None
+    if os.getenv("CAUSAL_CHAT_LLM", "0").strip() != "1":
+        return None
+
+    target_model = (model_id or os.getenv("CAUSAL_CHAT_MODEL") or QWEN_3B_MODEL).strip()
+    try:
+        import torch  # type: ignore[import-not-found]
+        from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore[import-not-found]
+
+        use_cuda = torch.cuda.is_available()
+        if _CHAT_QWEN_CACHE.get("model") is None or _CHAT_QWEN_CACHE.get("model_id") != target_model:
+            dtype = torch.bfloat16 if (use_cuda and torch.cuda.is_bf16_supported()) else (torch.float16 if use_cuda else torch.float32)
+            tok = AutoTokenizer.from_pretrained(target_model)
+            mdl = AutoModelForCausalLM.from_pretrained(
+                target_model,
+                torch_dtype=dtype,
+                low_cpu_mem_usage=True,
+                device_map="cuda" if use_cuda else "cpu",
+            )
+            mdl.eval()
+            _CHAT_QWEN_CACHE["model_id"] = target_model
+            _CHAT_QWEN_CACHE["tokenizer"] = tok
+            _CHAT_QWEN_CACHE["model"] = mdl
+
+        tok = _CHAT_QWEN_CACHE["tokenizer"]
+        mdl = _CHAT_QWEN_CACHE["model"]
+        sys_prompt = (
+            "You are Causal Lab's intelligent, plain-English global market research assistant. "
+            "Answer the user's question clearly, naturally, and insightfully using ONLY the verified facts below. "
+            "STRICT RULES: "
+            "1. NEVER invent, alter, estimate, or round any stock price, percentage, ratio, count, ticker, or date not present in the verified facts. "
+            "2. Highlight the key takeaway first, then supporting bullets. "
+            "3. Strictly research only — NEVER tell anyone to buy or sell."
+        )
+        messages = [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": f"Question: {question}\n\nVerified Facts:\n{verified_facts}"},
+        ]
+        prompt = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = tok(prompt, return_tensors="pt")
+        if use_cuda:
+            inputs = {k: v.to("cuda") for k, v in inputs.items()}
+        with torch.no_grad():
+            gen = mdl.generate(
+                **inputs,
+                max_new_tokens=max_new_tokens,
+                do_sample=False,
+                pad_token_id=tok.eos_token_id,
+            )
+        new_tokens = gen[0][inputs["input_ids"].shape[1]:]
+        out_txt = tok.decode(new_tokens, skip_special_tokens=True).strip()
+        return out_txt if len(out_txt) >= 24 else None
+    except Exception:
+        return None
+
+
 def run_number_locked_gguf_batch(
     prompts_with_context: Sequence[Dict[str, Any]],
     *,
