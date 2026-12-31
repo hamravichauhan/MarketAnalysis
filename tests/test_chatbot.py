@@ -63,7 +63,13 @@ def test_chatbot_all_intents_and_advice_guard(monkeypatch):
         assert r3["intent"] == "site_guide"
         assert any(lk["href"] == "/portfolio" for lk in r3["links"])
 
-        # 4. API & /ask HTML page + floating widget present on /
+        # 5. "which company will grow today assume what if i invest 100$" routes to daily_sim (NOT market_pulse!)
+        r4 = chatbot_engine.answer_question("which company will grow today assume what if i invest 100$", db_path=db_path)
+        assert r4["intent"] == "daily_sim"
+        assert "Daily $100 Research Sim" in r4["answer"]
+        assert "cannot tell you to buy or sell" in r4["answer"]
+
+        # 6. API & /ask HTML page + floating widget present on /
         client = TestClient(app_mod.app)
         assert client.get("/ask").status_code == 200
         assert "Ask AI" in client.get("/").text

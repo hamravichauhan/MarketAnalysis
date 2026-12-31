@@ -121,7 +121,7 @@ _SITE_GUIDE: List[Dict[str, Any]] = [
     },
 ]
 
-_ADVICE_RE = re.compile(r"\b(should i buy|should i sell|what should i invest|buy or sell|is .* a buy|give me a trade|guaranteed return|price target|stock tip)\b", re.I)
+_ADVICE_RE = re.compile(r"\b(should i buy|should i sell|what should i invest|buy or sell|is .* a buy|give me a trade|guaranteed return|price target|stock tip|which company will grow|which stock will grow|if i invest)\b", re.I)
 
 _MACRO_TRIGGER_MAP = [
     ("BRENT", ("oil", "brent", "crude")),
@@ -376,6 +376,27 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
     elif len(matched_cos) >= 1 and not any(k in q_low for k in ("how do i", "where is", "what is hrp", "what is brier")):
         result = _format_company_answer(matched_cos[0], db_path=db_path)
 
+    # 3B. Daily $100 Sim / "which company will grow" / "invest 100$" (MUST check before generic "today" market_pulse!)
+    elif any(k in q_low for k in ("daily 100", "daily $100", "$100", "100$", "invest 100", "dummy", "today's pick", "today pick", "top pick", "best pick", "basket", "will grow", "will go up", "which company", "which stock", "what if i invest")):
+        sim = daily_sim.build_daily_sim_view(db_path=db_path)
+        longs = [x for x in (sim.get("latest_long_basket") or []) if x.get("ticker") != "CASH"]
+        watches = [x for x in (sim.get("latest_watch_basket") or [])]
+        lines = [f"**Daily $100 Research Sim ({sim.get('latest_date', '')})** — *paper research basket, not a prediction or advice*"]
+        if longs:
+            lines.append("- **Buy-side watchlist (signals leaning up):** " + ", ".join(f"**`{x['ticker']}`** ({x.get('hub', '').replace('_', ' / ')})" for x in longs[:5]))
+        if watches:
+            lines.append("- **Watch-out list (signals leaning down):** " + ", ".join(f"`{x['ticker']}`" for x in watches[:5]))
+        lines.append(f"- **Track record:** `{sim['summary']['settled_days']}` settled days · **Compounded sim:** `${sim['summary']['compounded_value_usd']}`")
+        result = {
+            "intent": "daily_sim",
+            "answer": "\n".join(lines),
+            "links": [
+                {"label": "Open Daily $100 Sim", "href": "/daily-sim"},
+                {"label": "Open 150-Stock Screener", "href": "/screener"},
+                {"label": "Open Radar", "href": "/radar"},
+            ],
+        }
+
     # 4. Track record / Accuracy / Calibration / Proof Chain
     elif any(k in q_low for k in ("accura", "track record", "hit rate", "how good", "brier", "rank ic", "proof", "sha", "scorecard", "calibration", "triple barrier")):
         cal = v9_calibration.build_calibration_and_mechanism_priors(db_path=db_path)
@@ -398,22 +419,6 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
                 {"label": "Daily Proof Ledger", "href": "/proof"},
                 {"label": "All Calls Timeline", "href": "/scorecard"},
             ],
-        }
-
-    # 5. Daily $100 Sim
-    elif any(k in q_low for k in ("daily 100", "daily $100", "$100", "dummy", "today's pick", "today pick", "basket")):
-        sim = daily_sim.build_daily_sim_view(db_path=db_path)
-        longs = [x["ticker"] for x in (sim.get("latest_long_basket") or []) if x.get("ticker") != "CASH"]
-        watches = [x["ticker"] for x in (sim.get("latest_watch_basket") or [])]
-        result = {
-            "intent": "daily_sim",
-            "answer": (
-                f"**Daily $100 Research Sim ({sim.get('latest_date', '')})**\n"
-                f"- **Buy-side basket ({len(longs)}):** {', '.join(longs) or 'CASH'}\n"
-                f"- **Watch-out basket ({len(watches)}):** {', '.join(watches) or 'None'}\n"
-                f"- **Settled days:** `{sim['summary']['settled_days']}` · **Compounded sim:** `${sim['summary']['compounded_value_usd']}`"
-            ),
-            "links": [{"label": "Open Daily $100 Sim", "href": "/daily-sim"}],
         }
 
     # 6. Radar / Divergences / FDR Causality / RRG
