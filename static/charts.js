@@ -28,7 +28,7 @@
 
   function themeColors() {
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
-    var accent = cssVar('--accent', dark ? '#8E9BFF' : '#3B4CCA');
+    var accent = cssVar('--accent', dark ? '#6E8BFF' : '#3B4CCA');
     var up = cssVar('--up', dark ? '#4CC38A' : '#137A4B');
     var down = cssVar('--down', dark ? '#FF7A70' : '#B42318');
     var mixed = cssVar('--mixed', dark ? '#E5B454' : '#8A5A00');
@@ -44,7 +44,7 @@
       info: accent,
       warn: mixed,
       muted: cssVar('--ink-400', dark ? '#6D7A89' : '#8B96A4'),
-      bg: cssVar('--card', dark ? '#1B212A' : '#FFFFFF'),
+      bg: cssVar('--card', dark ? '#13161B' : '#FFFFFF'),
       palette: dark
         ? [accent, up, mixed, down, '#7CC4FA']
         : [accent, up, mixed, down, '#1D6FA5'],

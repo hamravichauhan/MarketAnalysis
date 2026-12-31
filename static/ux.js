@@ -30,7 +30,7 @@
       themeBtn.setAttribute('aria-pressed', cur === 'dark' ? 'true' : 'false');
     }
     if (themeMeta) {
-      themeMeta.setAttribute('content', cur === 'dark' ? '#12161C' : '#F7F8FA');
+      themeMeta.setAttribute('content', cur === 'dark' ? '#0B0D10' : '#F7F8FA');
     }
   }
   if (themeBtn) {

@@ -14,7 +14,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/static/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/newsreader-logo-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/tokens.css?v=9">
+  <link rel="stylesheet" href="/static/tokens.css?v=10">
   <link rel="stylesheet" href="/static/style.css?v=15">
   <script type="speculationrules">
   {
@@ -38,7 +38,7 @@
       var t = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       document.documentElement.setAttribute('data-theme', t);
       var meta = document.getElementById('themeColorMeta');
-      if (meta) meta.setAttribute('content', t === 'dark' ? '#12161C' : '#F7F8FA');
+      if (meta) meta.setAttribute('content', t === 'dark' ? '#0B0D10' : '#F7F8FA');
     })();
   </script>
 </head>
@@ -230,8 +230,8 @@
   </div>
 </div>
 
-<script src="/static/ux.js?v=8" defer></script>
-<script src="/static/charts.js?v=14" defer></script>
+<script src="/static/ux.js?v=9" defer></script>
+<script src="/static/charts.js?v=15" defer></script>
 <script>
 (function(){
   var sb = document.getElementById('wlStressBtn');
