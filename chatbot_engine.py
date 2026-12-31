@@ -12,6 +12,7 @@ Upgrades (v2):
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -158,6 +159,7 @@ def _extract_companies(question: str, companies: List[Dict[str, Any]]) -> List[D
         if len(found) >= 6:
             return found
 
+    # 2. Company name substring match
     for co in companies:
         if co["id"] in seen_ids:
             continue
@@ -173,6 +175,38 @@ def _extract_companies(question: str, companies: List[Dict[str, Any]]) -> List[D
                 found.append(co)
         if len(found) >= 6:
             return found
+
+    # 3. Typo-tolerant fuzzy match (e.g. "nvdia" -> NVDA, "microsft" -> MSFT, "relaince" -> RELIANCE.NS)
+    if not found:
+        words = [w for w in re.findall(r"[a-z]{4,14}", q_low) if w not in {
+            "about", "tell", "what", "when", "where", "which", "with", "that", "this",
+            "from", "into", "over", "show", "best", "worst", "most", "high", "risk",
+            "risks", "stock", "stocks", "company", "companies", "market", "markets",
+            "today", "compare", "india", "indian", "europe", "china", "japan", "korea",
+            "taiwan", "energy", "banks", "banking", "tech", "auto", "autos", "pharma",
+            "metals", "power", "study", "event", "spike", "crash", "radar", "brier",
+            "score", "quality", "growth", "grow", "invest", "money", "should", "would",
+            "could", "their", "there", "these", "those", "does", "have", "will", "like",
+            "insider", "insiders", "earnings", "earning", "supply", "chain", "price",
+        }]
+        alias_map: Dict[str, Dict[str, Any]] = {}
+        for co in companies:
+            stem = str(co["ticker"]).split(".")[0].lower()
+            if len(stem) >= 3 and not stem.isdigit():
+                alias_map.setdefault(stem, co)
+            first = str(co["name"] or "").lower().split()[0].strip(" ,.")
+            if len(first) >= 4:
+                alias_map.setdefault(first, co)
+        alias_keys = list(alias_map.keys())
+        for w in words:
+            hit = difflib.get_close_matches(w, alias_keys, n=1, cutoff=0.80)
+            if hit:
+                co = alias_map[hit[0]]
+                if co["id"] not in seen_ids:
+                    seen_ids.add(co["id"])
+                    found.append(co)
+            if len(found) >= 2:
+                break
     return found
 
 
@@ -327,6 +361,87 @@ def _format_company_answer(co: Dict[str, Any], q_low: str, *, db_path: str = "")
     }
 
 
+_HUB_KEYWORDS = [
+    ("INDIA", ("india", "indian", "nifty", "sensex", "nse")),
+    ("US", ("us ", "u.s.", "american", "nasdaq", "s&p", "sp500", "wall street")),
+    ("EUROPE", ("europe", "european", "uk ", "ftse", "stoxx", "germany", "france")),
+    ("JAPAN_TW_KR", ("japan", "japanese", "nikkei", "taiwan", "korea", "korean")),
+    ("CHINA_HK", ("china", "chinese", "hong kong", "hang seng", "hk ")),
+]
+
+_SECTOR_KEYWORDS = [
+    ("Semiconductors", ("semiconductor", "semis", "chip", "chips", "foundry")),
+    ("Big Tech & Cloud", ("big tech", "cloud", "software", "saas", "ai tech")),
+    ("IT Services", ("it service", "outsourcing")),
+    ("Banking & Financials", ("bank", "banking", "financial", "finance")),
+    ("Energy & Oil", ("energy", "oil stock", "refining", "gas stock")),
+    ("Defense & Aerospace", ("defense", "defence", "aerospace")),
+    ("Auto & EV", ("auto", "ev ", "car ", "electric vehicle")),
+    ("Pharma & Healthcare", ("pharma", "healthcare", "drug", "biotech")),
+    ("Metals & Mining", ("metal", "mining", "copper stock", "steel", "lithium")),
+    ("Power & Utilities", ("power", "utility", "utilities", "grid")),
+    ("Telecom & Digital Infra", ("telecom", "tower", "data center")),
+    ("Chemicals & Materials", ("chemical", "fertilizer", "material")),
+]
+
+
+def _answer_hub_or_sector_filter(q_low: str, *, db_path: str = "") -> Optional[Dict[str, Any]]:
+    pad_q = f" {q_low} "
+    matched_hubs = [hub for hub, kws in _HUB_KEYWORDS if any(k in pad_q for k in kws)]
+    matched_secs = [sec for sec, kws in _SECTOR_KEYWORDS if any(k in pad_q for k in kws)]
+
+    # Compare two hubs (e.g. "Compare US and India")
+    if len(matched_hubs) >= 2 and any(w in q_low for w in ("compare", "vs", "versus", "better", "diff")):
+        br = v8_analytics.build_global_market_breadth(db_path=db_path)
+        by_h = {h["label"]: h for h in (br.get("by_hub") or [])}
+        lines = ["**Global Trading Hub Comparison**"]
+        for hb in matched_hubs[:3]:
+            st = by_h.get(hb)
+            if st:
+                lines.append(f"- **{hb.replace('_', ' / ')}** ({st['n']} stocks): **{st['pct_above_200d']}%** above 200D avg · `{st['adv']}` up / `{st['dec']}` down · avg 1D `{st['avg_1d_pct']:+.2f}%`")
+        return {
+            "intent": "hub_compare",
+            "answer": "\n".join(lines),
+            "suggestions": ["Market mood today", "Highest quality stocks", "Leading industries"],
+            "links": [
+                {"label": "Industries & regions", "href": "/compare?view=sectors"},
+                {"label": "Global markets", "href": "/macro"},
+            ],
+        }
+
+    if not matched_hubs and not matched_secs:
+        return None
+    # Only trigger when user clearly asks to browse/list/filter stocks in a hub or sector
+    if not any(w in q_low for w in ("show", "list", "best", "top", "which", "stock", "stocks", "company", "companies", "leader", "filter", "view")):
+        return None
+
+    scr = v8_analytics.build_company_screener(db_path=db_path)
+    rows = scr.get("rows") or []
+    if matched_hubs:
+        rows = [r for r in rows if r.get("hub") == matched_hubs[0]]
+    if matched_secs:
+        rows = [r for r in rows if r.get("sector") == matched_secs[0]]
+    if not rows:
+        return None
+
+    rows.sort(key=lambda x: -(x.get("quality_score") if x.get("quality_score") is not None else -1))
+    lbl = " · ".join(x.replace("_", " / ") for x in (matched_hubs[:1] + matched_secs[:1]))
+    lines = [f"**{lbl} — Top {min(6, len(rows))} of {len(rows)} tracked companies**"]
+    for r in rows[:6]:
+        q_str = f"Q `{r['quality_score']}/100`" if r.get("quality_score") is not None else "Q `—`"
+        lines.append(f"- **`{r['ticker']}`** ({r['name'][:26]}): 1D `{r['return_1d_pct']}%` · 1Y `{r['return_1y_pct']}%` · vs 200D `{r['dist_200d_pct']}%` · {q_str}")
+    top_tk = rows[0]["ticker"]
+    return {
+        "intent": "hub_sector_filter",
+        "answer": "\n".join(lines),
+        "suggestions": [f"Tell me about {top_tk}", "Compare US and India", "Highest quality stocks"],
+        "links": [
+            {"label": "Open 150-Stock Screener", "href": "/screener"},
+            {"label": f"Inspect {top_tk}", "href": f"/companies/{top_tk}"},
+        ],
+    }
+
+
 def _answer_universe_ranking(q_low: str, *, db_path: str = "") -> Optional[Dict[str, Any]]:
     scr = v8_analytics.build_company_screener(db_path=db_path)
     rows = scr.get("rows") or []
@@ -450,8 +565,12 @@ def answer_question(
     elif any(k in q_low for k in ("highest quality", "best quality", "top quality", "biggest mover", "unusual move", "top mover", "biggest swing", "surprise move", "most oversold", "oversold", "biggest drop", "beaten down", "insider buy", "most insider", "insiders buying", "exec buying", "top performer", "best 1y", "best return", "strongest uptrend")):
         result = _answer_universe_ranking(q_low, db_path=db_path)
 
+    # 3B2. Hub / Country / Industry filter & hub comparisons ("Show Indian stocks", "Compare US and India")
+    if result is None and not matched_cos:
+        result = _answer_hub_or_sector_filter(q_low, db_path=db_path)
+
     # 3C. Daily $100 Sim / "which company will grow" / "invest 100$"
-    elif any(k in q_low for k in ("daily 100", "daily $100", "$100", "100$", "invest 100", "dummy", "today's pick", "today pick", "top pick", "best pick", "basket", "will grow", "will go up", "which company", "which stock", "what if i invest")):
+    if result is None and any(k in q_low for k in ("daily 100", "daily $100", "$100", "100$", "invest 100", "dummy", "today's pick", "today pick", "top pick", "best pick", "basket", "will grow", "will go up", "which company", "which stock", "what if i invest")):
         sim = daily_sim.build_daily_sim_view(db_path=db_path)
         longs = [x for x in (sim.get("latest_long_basket") or []) if x.get("ticker") != "CASH"]
         watches = [x for x in (sim.get("latest_watch_basket") or [])]

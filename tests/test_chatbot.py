@@ -89,13 +89,26 @@ def test_chatbot_all_intents_and_advice_guard(monkeypatch):
         assert r7["intent"] == "universe_ranking"
         assert "Top 6 Highest Quality" in r7["answer"]
 
-        # 8. API & /ask HTML page + floating widget present on /
+        # 8. Fuzzy typo match ("nvdia" -> NVDA)
+        r8 = chatbot_engine.answer_question("tell me about nvdia", db_path=db_path)
+        assert r8["intent"] == "company_snapshot"
+        assert "NVDA" in r8["answer"]
+
+        # 9. Hub/sector filter & hub comparison
+        r9 = chatbot_engine.answer_question("Show US semiconductor stocks", db_path=db_path)
+        assert r9["intent"] == "hub_sector_filter"
+        assert "NVDA" in r9["answer"]
+
+        # 10. Read-only GET /api/chat?q=...&ctx=NVDA (Cloudflare public gateway compatible, avoids 414!)
         client = TestClient(app_mod.app)
         assert client.get("/ask").status_code == 200
         assert "Clear chat" in client.get("/ask").text
         assert "Ask AI" in client.get("/").text
+        r_get = client.get("/api/chat", params={"q": "What are its risks?", "ctx": "NVDA"})
+        assert r_get.status_code == 200
+        assert r_get.json()["intent"] == "company_snapshot"
+        assert "NVDA" in r_get.json()["answer"]
         r_api = client.post("/api/chat", json={"question": "How does the screener work?", "history": hist})
         assert r_api.status_code == 200
         assert r_api.json()["intent"] == "site_guide"
         assert "fallback_reason" in r_api.json()
-        assert client.get("/api/chat?q=NVDA").status_code == 200

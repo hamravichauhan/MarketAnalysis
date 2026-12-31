@@ -1,6 +1,25 @@
-/* Causal Lab — Advanced Two-Layer Number-Locked AI Assistant (v2) */
+/* Causal Lab — Advanced Two-Layer Number-Locked AI Assistant (v3)
+ * Uses read-only GET /api/chat?q=...&h=... so it works seamlessly through
+ * the read-only Cloudflare public gateway, with persistent localStorage memory.
+ */
 (function () {
+  var STORE_KEY = 'causallab_chat_v3';
   var history = [];
+
+  function loadHistory() {
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      var arr = JSON.parse(raw || '[]');
+      return Array.isArray(arr) ? arr.slice(-12) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  function saveHistory() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(history.slice(-12)));
+    } catch (_) {}
+  }
 
   function escHtml(s) {
     return String(s || '')
@@ -65,10 +84,7 @@
       }
       var meta = document.createElement('div');
       meta.className = 'cl-msg-meta';
-      meta.style.display = 'flex';
-      meta.style.justifyContent = 'space-between';
-      meta.style.alignItems = 'center';
-      meta.style.gap = '8px';
+      meta.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;';
 
       var badge = document.createElement('span');
       badge.textContent = mode === 'layer2_qwen_verified' ? 'Qwen AI · Number-Locked' : 'Verified Data · Number-Locked';
@@ -93,30 +109,42 @@
     container.scrollTop = container.scrollHeight;
   }
 
+  function hydrateContainer(container) {
+    if (!container || !history.length) return;
+    history.slice(-8).forEach(function (m) {
+      appendMsg(container, m.role === 'user' ? 'user' : 'bot', m.content, m.links || [], m.mode || 'layer1_verified');
+    });
+  }
+
   async function askServer(q, container, chipsWrap) {
     var trimmed = String(q || '').trim();
     if (!trimmed) return;
     appendMsg(container, 'user', trimmed);
     var thinking = document.createElement('div');
     thinking.className = 'cl-msg bot muted';
-    thinking.textContent = 'Checking verified data…';
+    thinking.textContent = 'Analyzing verified data…';
     container.appendChild(thinking);
     container.scrollTop = container.scrollHeight;
 
     try {
-      var res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ question: trimmed, history: history.slice(-6) }),
-      });
+      var ctxTicker = '';
+      for (var i = history.length - 1; i >= 0; i--) {
+        var m = history[i];
+        var hit = String(m.content || '').match(/\/companies\/([A-Za-z0-9._-]+)/);
+        if (hit && hit[1]) { ctxTicker = hit[1]; break; }
+        var tk = (Array.isArray(m.links) ? m.links : []).find(function (l) { return l && /^\/companies\/[A-Za-z0-9._-]+$/.test(String(l.href || '')); });
+        if (tk) { ctxTicker = String(tk.href).split('/').pop(); break; }
+      }
+      var url = '/api/chat?q=' + encodeURIComponent(trimmed) + (ctxTicker ? '&ctx=' + encodeURIComponent(ctxTicker) : '');
+      var res = await fetch(url, { method: 'GET', credentials: 'same-origin' });
       var data = await res.json();
       thinking.remove();
-      var ans = data.answer || 'No answer returned.';
+      var ans = data.answer || (data.error ? 'Assistant gateway error: ' + data.error : 'No answer returned.');
       appendMsg(container, 'bot', ans, data.links || [], data.mode);
       history.push({ role: 'user', content: trimmed });
-      history.push({ role: 'assistant', content: ans.slice(0, 450) });
-      if (history.length > 10) history = history.slice(-10);
+      history.push({ role: 'assistant', content: ans.slice(0, 700), links: data.links || [], mode: data.mode || 'layer1_verified' });
+      if (history.length > 12) history = history.slice(-12);
+      saveHistory();
       renderSuggestions(chipsWrap, data.suggestions, container);
     } catch (_) {
       thinking.remove();
@@ -141,20 +169,19 @@
     }
   }
 
+  history = loadHistory();
+
   var askChipsWrap = document.querySelector('#askForm') ? document.querySelector('#askForm').previousElementSibling : null;
   var askMsgs = document.getElementById('askMessages');
-  wireForm(
-    document.getElementById('askForm'),
-    document.getElementById('askInput'),
-    askMsgs,
-    '.js-ask-chip',
-    askChipsWrap
-  );
+  hydrateContainer(askMsgs);
+  wireForm(document.getElementById('askForm'), document.getElementById('askInput'), askMsgs, '.js-ask-chip', askChipsWrap);
+
   var askClear = document.getElementById('askClearBtn');
   if (askClear && askMsgs) {
     askClear.addEventListener('click', function () {
       history = [];
-      askMsgs.innerHTML = '<div class="cl-msg bot">Chat cleared. Ask me about any company, ranking, market mood, or tool.</div>';
+      saveHistory();
+      askMsgs.innerHTML = '<div class="cl-msg bot">Chat cleared. Ask me about any company, ranking, hub comparison, market mood, or tool.</div>';
     });
   }
 
@@ -162,7 +189,9 @@
   var panel = document.getElementById('clChatPanel');
   var closeBtn = document.getElementById('clChatClose');
   var wInput = document.getElementById('clChatInput');
+  var wMsgs = document.getElementById('clChatMessages');
   var wChipsWrap = document.querySelector('.cl-chat-chips');
+  hydrateContainer(wMsgs);
   if (fab && panel) {
     fab.addEventListener('click', function () {
       var open = !panel.hidden;
@@ -177,11 +206,5 @@
       fab.setAttribute('aria-expanded', 'false');
     });
   }
-  wireForm(
-    document.getElementById('clChatForm'),
-    wInput,
-    document.getElementById('clChatMessages'),
-    '.js-cl-chip',
-    wChipsWrap
-  );
+  wireForm(document.getElementById('clChatForm'), wInput, wMsgs, '.js-cl-chip', wChipsWrap);
 })();
