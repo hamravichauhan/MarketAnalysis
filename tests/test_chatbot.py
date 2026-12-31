@@ -1,0 +1,73 @@
+"""
+Isolated tests for Causal Lab Two-Layer Number-Locked AI Assistant (`chatbot_engine.py`).
+"""
+
+import os
+import tempfile
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+
+os.environ["TESTING"] = "1"
+
+import app as app_mod  # noqa: E402
+import chatbot_engine  # noqa: E402
+import db as db_mod  # noqa: E402
+import security  # noqa: E402
+from watchlist_seed import seed_watchlist  # noqa: E402
+
+
+def test_chatbot_all_intents_and_advice_guard(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = os.path.join(tmp, "test_chat.db")
+        db_mod.init_db(db_path, force=True)
+        seed_watchlist(db_path=db_path)
+        conn = db_mod.get_db_connection(db_path)
+        now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+        now_iso = now.isoformat()
+        try:
+            nv_id = int(conn.execute("SELECT id FROM companies WHERE ticker = 'NVDA'").fetchone()["id"])
+            am_id = int(conn.execute("SELECT id FROM companies WHERE ticker = 'AMD'").fetchone()["id"])
+            for i in range(60):
+                dt = (now - timedelta(days=60 - i)).strftime("%Y-%m-%d")
+                conn.execute(
+                    "INSERT OR IGNORE INTO market_prices_daily (company_id, trade_date, close_val, return_1d_pct, return_5d_pct, atr_14_pct, dist_200d_pct, fetched_at) VALUES (?, ?, ?, 1.2, 3.0, 2.5, 8.0, ?)",
+                    (nv_id, dt, 100.0 + i * 0.5, now_iso),
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO market_prices_daily (company_id, trade_date, close_val, return_1d_pct, return_5d_pct, atr_14_pct, dist_200d_pct, fetched_at) VALUES (?, ?, ?, -0.4, 0.8, 2.2, 2.0, ?)",
+                    (am_id, dt, 120.0 + i * 0.2, now_iso),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+        monkeypatch.setenv("CAUSAL_DB_PATH", db_path)
+        monkeypatch.setenv("TESTING", "1")
+        security.clear_mem_cache()
+
+        # 1. Company lookup + no financial advice guard
+        r1 = chatbot_engine.answer_question("Should I buy NVDA?", db_path=db_path)
+        assert r1["intent"] == "company_snapshot"
+        assert "NVDA" in r1["answer"]
+        assert "cannot tell you to buy or sell" in r1["answer"]
+        assert r1["mode"] == "layer1_verified"
+
+        # 2. Compare 2 companies
+        r2 = chatbot_engine.answer_question("Compare NVDA and AMD", db_path=db_path)
+        assert r2["intent"] == "compare_companies"
+        assert "NVDA" in r2["answer"] and "AMD" in r2["answer"]
+
+        # 3. Site guide
+        r3 = chatbot_engine.answer_question("What is HRP?", db_path=db_path)
+        assert r3["intent"] == "site_guide"
+        assert any(lk["href"] == "/portfolio" for lk in r3["links"])
+
+        # 4. API & /ask HTML page + floating widget present on /
+        client = TestClient(app_mod.app)
+        assert client.get("/ask").status_code == 200
+        assert "Ask AI" in client.get("/").text
+        r_api = client.post("/api/chat", json={"question": "How does the screener work?"})
+        assert r_api.status_code == 200
+        assert r_api.json()["intent"] == "site_guide"
+        assert client.get("/api/chat?q=NVDA").status_code == 200

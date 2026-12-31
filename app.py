@@ -55,6 +55,7 @@ import v8_intel
 import v8_research_engine
 import v8_risk
 import v9_calibration
+import chatbot_engine
 import semantic_index
 from playground import (
     build_company_event_pins,
@@ -2658,6 +2659,27 @@ def portfolio_lab_page(request: Request, tickers: str = Query("NVDA,TSM,ASML.AS,
 def explore_labs_hub(request: Request):
     ctx = _base_ctx(request, "explore")
     return templates.TemplateResponse(request, "explore.html", ctx)
+
+
+@app.get("/ask", response_class=HTMLResponse)
+def ask_assistant_page(request: Request):
+    ctx = _base_ctx(request, "explore")
+    return templates.TemplateResponse(request, "ask.html", ctx)
+
+
+@app.get("/api/chat")
+def api_chat_get(q: str = Query("")):
+    return chatbot_engine.answer_question(q)
+
+
+@app.post("/api/chat")
+async def api_chat_post(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    question = str((body or {}).get("question") or "").strip()[:400]
+    return chatbot_engine.answer_question(question)
 
 
 @app.get("/event-study", response_class=HTMLResponse)

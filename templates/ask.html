@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Ask Causal Lab — Data &amp; Site Assistant{% endblock %}
+{% block content %}
+
+<div style="max-width:820px; margin:0 auto;">
+  <section class="today-head" style="padding-bottom:14px; margin-bottom:18px;">
+    <p class="today-kicker" style="margin-bottom:4px;">Number-locked &middot; Live SQLite data &middot; $0/mo &middot; Research only</p>
+    <h1 class="today-title" style="margin-bottom:4px;">Ask Causal Lab</h1>
+    <p class="muted" style="margin:0; font-size:14.5px;">Ask about any of the {{ stats.companies }} companies, market breadth, macro shocks, track record accuracy, or how any page works. Every number comes directly from stored verified data.</p>
+  </section>
+
+  <div class="card" style="padding:0; overflow:hidden; display:flex; flex-direction:column; min-height:460px;">
+    <div id="askMessages" style="flex:1; padding:18px; overflow-y:auto; display:flex; flex-direction:column; gap:12px; max-height:58vh;">
+      <div class="cl-msg bot">
+        <strong>Hi! I'm your Causal Lab assistant.</strong><br>
+        Try asking about any company, today's market mood, Oil/VIX event studies, FDR supply-chain links, accuracy/Brier calibration, or where to find any tool on the site.
+      </div>
+    </div>
+
+    <div style="padding:10px 16px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; gap:6px; background:var(--surface-tint);">
+      <button type="button" class="chip js-ask-chip">Market mood today</button>
+      <button type="button" class="chip js-ask-chip">Tell me about NVDA</button>
+      <button type="button" class="chip js-ask-chip">Compare NVDA and AMD</button>
+      <button type="button" class="chip js-ask-chip">Radar divergences</button>
+      <button type="button" class="chip js-ask-chip">Oil spike event study</button>
+      <button type="button" class="chip js-ask-chip">How accurate is Causal Lab?</button>
+      <button type="button" class="chip js-ask-chip">What is HRP?</button>
+    </div>
+
+    <form id="askForm" style="display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line);">
+      <input id="askInput" type="text" placeholder="Ask about a company, market signal, or site feature..." class="search-input" style="flex:1; padding:9px 12px; font-size:14px;" autocomplete="off">
+      <button type="submit" class="btn primary">Ask</button>
+    </form>
+  </div>
+</div>
+
+{% endblock %}

@@ -15,7 +15,7 @@
   <link rel="preload" href="/static/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/newsreader-logo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/tokens.css?v=10">
-  <link rel="stylesheet" href="/static/style.css?v=15">
+  <link rel="stylesheet" href="/static/style.css?v=16">
   <script type="speculationrules">
   {
     "prerender": [
@@ -211,6 +211,7 @@
       <div class="muted" style="font-size:12px; font-weight:600; margin-bottom:10px;">Quick jumps</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <a href="/explore" class="chip">All labs</a>
+        <a href="/ask" class="chip">Ask AI assistant</a>
         <a href="/briefing" class="chip">1-min brief</a>
         <a href="/daily-sim" class="chip">Daily $100</a>
         <a href="/screener" class="chip">Screener ({{ stats.companies }})</a>
@@ -232,6 +233,36 @@
 
 <script src="/static/ux.js?v=9" defer></script>
 <script src="/static/charts.js?v=15" defer></script>
+<script src="/static/chat.js?v=1" defer></script>
+
+<!-- Floating Number-Locked AI Research Assistant -->
+<button type="button" id="clChatFab" class="cl-chat-fab no-print" aria-expanded="false" aria-controls="clChatPanel" title="Ask Causal Lab assistant">
+  <span>Ask AI</span>
+</button>
+<section id="clChatPanel" class="cl-chat-panel no-print" hidden role="dialog" aria-label="Causal Lab Assistant">
+  <div class="cl-chat-head">
+    <div style="display:flex; align-items:center; gap:8px;">
+      <strong style="font-size:13.5px;">Causal Lab Assistant</strong>
+      <a href="/ask" class="muted" style="font-size:11px; text-decoration:underline;">Full view</a>
+    </div>
+    <button type="button" id="clChatClose" class="btn sm ghost" aria-label="Close assistant">{{ icon('x', 15) }}</button>
+  </div>
+  <div id="clChatMessages" class="cl-chat-body">
+    <div class="cl-msg bot">
+      Ask about any of the <strong>{{ stats.companies }}</strong> companies, market mood, Oil/VIX event studies, track record accuracy, or how any page works.
+    </div>
+  </div>
+  <div class="cl-chat-chips">
+    <button type="button" class="chip js-cl-chip">Market mood</button>
+    <button type="button" class="chip js-cl-chip">NVDA</button>
+    <button type="button" class="chip js-cl-chip">Radar</button>
+    <button type="button" class="chip js-cl-chip">Accuracy</button>
+  </div>
+  <form id="clChatForm" class="cl-chat-form">
+    <input id="clChatInput" type="text" class="search-input" placeholder="Ask anything about data or site…" autocomplete="off" aria-label="Ask Causal Lab assistant">
+    <button type="submit" class="btn sm primary">Send</button>
+  </form>
+</section>
 <script>
 (function(){
   var sb = document.getElementById('wlStressBtn');
