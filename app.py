@@ -2668,12 +2668,13 @@ def ask_assistant_page(request: Request):
 
 
 @app.get("/api/chat")
-def api_chat_get(q: str = Query(""), ctx: str = Query("")):
+def api_chat_get(q: str = Query(""), ctx: str = Query(""), last: str = Query("")):
     history = []
     ctx_clean = re.sub(r"[^A-Za-z0-9._-]", "", (ctx or "").strip().upper())[:16]
+    last_clean = re.sub(r"[^a-z_]", "", (last or "").strip().lower())[:24]
     if ctx_clean:
         history.append({"role": "user", "content": ctx_clean})
-    return chatbot_engine.answer_question(q[:400], history=history)
+    return chatbot_engine.answer_question(q[:400], history=history, last_facet=last_clean)
 
 
 @app.post("/api/chat")

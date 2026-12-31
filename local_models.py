@@ -571,36 +571,27 @@ def synthesize_dossier_with_qwen(
 _CHAT_QWEN_CACHE: Dict[str, Any] = {"model_id": "", "tokenizer": None, "model": None}
 
 
-def answer_chat_with_qwen(
+def _qwen_generate_on_device(
     question: str,
     verified_facts: str,
-    *,
-    history: Optional[Sequence[Dict[str, str]]] = None,
-    model_id: str = "",
-    max_new_tokens: int = 280,
-) -> Optional[str]:
-    """
-    Layer 2 conversational AI polishing via open-weight local HF `Qwen/Qwen2.5-3B-Instruct`
-    (zero external APIs, $0/month) running on Space 2 ZeroGPU A10G or CPU.
-
-    Accepts optional short `history` (`[{"role": "user"|"assistant", "content": "..."}]`)
-    so multi-turn follow-ups feel natural and coherent.
-    Caller MUST verify output with `verifier.check_text_grounded()` against
-    numbers/dates from `verified_facts` before displaying to any user.
-    """
-    if _cfg.is_testing_mode() or not local_models_enabled():
-        return None
-    if os.getenv("CAUSAL_CHAT_LLM", "0").strip() != "1":
-        return None
-
-    target_model = (model_id or os.getenv("CAUSAL_CHAT_MODEL") or QWEN_3B_MODEL).strip()
+    history: Optional[Sequence[Dict[str, str]]],
+    target_model: str,
+    max_new_tokens: int,
+) -> Tuple[Optional[str], str]:
     try:
         import torch  # type: ignore[import-not-found]
         from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore[import-not-found]
+    except Exception as exc:
+        return None, f"import_error:{type(exc).__name__}"
 
+    try:
         use_cuda = torch.cuda.is_available()
         if _CHAT_QWEN_CACHE.get("model") is None or _CHAT_QWEN_CACHE.get("model_id") != target_model:
-            dtype = torch.bfloat16 if (use_cuda and torch.cuda.is_bf16_supported()) else (torch.float16 if use_cuda else torch.float32)
+            dtype = (
+                torch.bfloat16
+                if (use_cuda and torch.cuda.is_bf16_supported())
+                else (torch.float16 if use_cuda else torch.float32)
+            )
             tok = AutoTokenizer.from_pretrained(target_model)
             mdl = AutoModelForCausalLM.from_pretrained(
                 target_model,
@@ -648,9 +639,68 @@ def answer_chat_with_qwen(
             )
         new_tokens = gen[0][inputs["input_ids"].shape[1]:]
         out_txt = tok.decode(new_tokens, skip_special_tokens=True).strip()
-        return out_txt if len(out_txt) >= 24 else None
-    except Exception:
-        return None
+        if len(out_txt) >= 24:
+            return out_txt, "ok"
+        return None, "output_too_short"
+    except Exception as exc:
+        msg = f"{type(exc).__name__}:{str(exc)[:60]}"
+        return None, f"gen_error:{msg}"
+
+
+def answer_chat_with_qwen_diag(
+    question: str,
+    verified_facts: str,
+    *,
+    history: Optional[Sequence[Dict[str, str]]] = None,
+    model_id: str = "",
+    max_new_tokens: int = 280,
+) -> Tuple[Optional[str], str]:
+    """
+    Diagnostic Layer 2 conversational AI polishing via open-weight local HF
+    `Qwen/Qwen2.5-3B-Instruct` (or `CAUSAL_CHAT_MODEL` override).
+    Returns `(rewritten_text_or_None, reason_code)` so callers never swallow errors.
+    """
+    if _cfg.is_testing_mode():
+        return None, "testing_mode"
+    if not local_models_enabled():
+        return None, "models_disabled"
+    if os.getenv("CAUSAL_CHAT_LLM", "0").strip() != "1":
+        return None, "chat_llm_disabled"
+
+    target_model = (model_id or os.getenv("CAUSAL_CHAT_MODEL") or QWEN_3B_MODEL).strip()
+    # Optional HF ZeroGPU dispatch if running inside a ZeroGPU Space with `spaces` installed
+    if os.getenv("CAUSAL_CHAT_ZEROGPU", "0").strip() == "1":
+        try:
+            import spaces  # type: ignore[import-not-found]
+
+            @spaces.GPU(duration=45)
+            def _gpu_run() -> Tuple[Optional[str], str]:
+                return _qwen_generate_on_device(question, verified_facts, history, target_model, max_new_tokens)
+
+            return _gpu_run()
+        except Exception as exc:
+            return None, f"zerogpu_error:{type(exc).__name__}"
+
+    return _qwen_generate_on_device(question, verified_facts, history, target_model, max_new_tokens)
+
+
+def answer_chat_with_qwen(
+    question: str,
+    verified_facts: str,
+    *,
+    history: Optional[Sequence[Dict[str, str]]] = None,
+    model_id: str = "",
+    max_new_tokens: int = 280,
+) -> Optional[str]:
+    """Backwards-compatible wrapper returning only the generated string or None."""
+    text, _reason = answer_chat_with_qwen_diag(
+        question,
+        verified_facts,
+        history=history,
+        model_id=model_id,
+        max_new_tokens=max_new_tokens,
+    )
+    return text
 
 
 def run_number_locked_gguf_batch(

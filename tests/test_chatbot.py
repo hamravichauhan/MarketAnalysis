@@ -75,7 +75,8 @@ def test_chatbot_all_intents_and_advice_guard(monkeypatch):
             {"role": "assistant", "content": r1["answer"]},
         ]
         r5 = chatbot_engine.answer_question("What are its risks?", history=hist, db_path=db_path)
-        assert r5["intent"] == "company_snapshot"
+        assert r5["intent"] == "company_risk"
+        assert r5["facet"] == "risk"
         assert "NVDA" in r5["answer"]
         assert "5Y risk" in r5["answer"]
         assert isinstance(r5.get("suggestions"), list) and len(r5["suggestions"]) >= 2
@@ -106,7 +107,7 @@ def test_chatbot_all_intents_and_advice_guard(monkeypatch):
         assert "Ask AI" in client.get("/").text
         r_get = client.get("/api/chat", params={"q": "What are its risks?", "ctx": "NVDA"})
         assert r_get.status_code == 200
-        assert r_get.json()["intent"] == "company_snapshot"
+        assert r_get.json()["intent"] == "company_risk"
         assert "NVDA" in r_get.json()["answer"]
         r_api = client.post("/api/chat", json={"question": "How does the screener work?", "history": hist})
         assert r_api.status_code == 200

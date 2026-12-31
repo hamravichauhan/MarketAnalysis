@@ -16,6 +16,7 @@ import difflib
 import json
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import config as _cfg
@@ -170,7 +171,13 @@ def _extract_companies(question: str, companies: List[Dict[str, Any]]) -> List[D
             found.append(co)
         else:
             first = clean_nm.split()[0] if clean_nm else ""
-            if len(first) >= 5 and re.search(rf"\b{re.escape(first)}\b", q_low):
+            _GENERIC_FIRST_WORDS = {
+                "indian", "india", "china", "chinese", "japan", "japanese", "korea", "korean",
+                "united", "national", "general", "first", "state", "royal", "british",
+                "american", "european", "global", "international", "central", "pacific",
+                "power", "energy", "bank", "banking", "capital", "financial", "metal", "metals",
+            }
+            if len(first) >= 5 and first not in _GENERIC_FIRST_WORDS and re.search(rf"\b{re.escape(first)}\b", q_low):
                 seen_ids.add(co["id"])
                 found.append(co)
         if len(found) >= 6:
@@ -182,12 +189,14 @@ def _extract_companies(question: str, companies: List[Dict[str, Any]]) -> List[D
             "about", "tell", "what", "when", "where", "which", "with", "that", "this",
             "from", "into", "over", "show", "best", "worst", "most", "high", "risk",
             "risks", "stock", "stocks", "company", "companies", "market", "markets",
-            "today", "compare", "india", "indian", "europe", "china", "japan", "korea",
-            "taiwan", "energy", "banks", "banking", "tech", "auto", "autos", "pharma",
-            "metals", "power", "study", "event", "spike", "crash", "radar", "brier",
-            "score", "quality", "growth", "grow", "invest", "money", "should", "would",
-            "could", "their", "there", "these", "those", "does", "have", "will", "like",
-            "insider", "insiders", "earnings", "earning", "supply", "chain", "price",
+            "today", "compare", "india", "indian", "europe", "european", "china", "chinese",
+            "japan", "japanese", "korea", "korean", "taiwan", "energy", "banks", "banking",
+            "bank", "tech", "auto", "autos", "pharma", "metals", "metal", "power", "chip",
+            "chips", "semis", "semiconductor", "semiconductors", "oversold", "undervalued",
+            "study", "event", "spike", "crash", "radar", "brier", "score", "quality",
+            "growth", "grow", "invest", "money", "should", "would", "could", "their",
+            "there", "these", "those", "does", "have", "will", "like", "insider",
+            "insiders", "earnings", "earning", "supply", "chain", "price", "american",
         }]
         alias_map: Dict[str, Dict[str, Any]] = {}
         for co in companies:
@@ -251,7 +260,7 @@ def _try_layer2_local_llm(
         return verified_answer, "layer1_verified", "models_disabled"
 
     gt_nums, gt_dates = _collect_numbers_from_text(verified_answer)
-    hf_cand = local_models.answer_chat_with_qwen(question, verified_answer, history=history)
+    hf_cand, qwen_reason = local_models.answer_chat_with_qwen_diag(question, verified_answer, history=history)
     if hf_cand:
         ok, _bad = verifier.check_text_grounded(hf_cand, gt_nums, gt_dates)
         if ok:
@@ -260,7 +269,7 @@ def _try_layer2_local_llm(
 
     gguf_path = os.getenv("CAUSAL_GGUF_PATH", "").strip()
     if not gguf_path or not os.path.exists(gguf_path):
-        return verified_answer, "layer1_verified", "no_local_model"
+        return verified_answer, "layer1_verified", (qwen_reason if qwen_reason and qwen_reason != "ok" else "no_local_model")
 
     try:
         from llama_cpp import Llama  # type: ignore
@@ -310,27 +319,51 @@ def _format_company_answer(co: Dict[str, Any], q_low: str, *, db_path: str = "")
     tr = v8_analytics.build_company_track_record(cid, ticker=tk, db_path=db_path)
 
     # Detect focused facet questions for sharper, more intelligent answers
-    focus_risk = any(k in q_low for k in ("risk", "drawdown", "safe", "volatil", "var", "cvar", "worst", "sharpe", "band"))
-    focus_chain = any(k in q_low for k in ("supplier", "customer", "rival", "competitor", "peer", "supply chain"))
+    focus_risk = any(k in q_low for k in ("risk", "downside", "headwind", "drawdown", "safe", "volatil", "var", "cvar", "worst", "sharpe", "band"))
+    focus_chain = any(k in q_low for k in ("supplier", "customer", "rival", "competitor", "peer", "supply chain", "who supplies"))
     focus_insider = any(k in q_low for k in ("insider", "executive", "ceo", "buying", "selling"))
+    focus_quality = any(k in q_low for k in ("quality", "fundamental", "pillar", "financial health"))
+    focus_catalyst = any(k in q_low for k in ("catalyst", "headline", "latest news", "bull case", "upside", "tailwind"))
 
-    lines = [f"**{nm} (`{tk}`)** — {co['hub'].replace('_', ' / ')} · {co['sector']}"]
+    facet_name = "snapshot"
+    intent_name = "company_snapshot"
+    if focus_risk:
+        facet_name, intent_name = "risk", "company_risk"
+        header = f"**{nm} (`{tk}`) — Risk & Downside Profile**"
+    elif focus_chain:
+        facet_name, intent_name = "supply_chain", "company_supply_chain"
+        header = f"**{nm} (`{tk}`) — Supply Chain & Direct Rivals**"
+    elif focus_insider:
+        facet_name, intent_name = "insiders", "company_insiders"
+        header = f"**{nm} (`{tk}`) — Executive Activity & Insiders**"
+    elif focus_quality:
+        facet_name, intent_name = "quality", "company_quality"
+        header = f"**{nm} (`{tk}`) — Quality & Fundamentals**"
+    elif focus_catalyst:
+        facet_name, intent_name = "catalyst", "company_catalyst"
+        header = f"**{nm} (`{tk}`) — Active Catalysts & Market View**"
+    else:
+        header = f"**{nm} (`{tk}`)** — {co['hub'].replace('_', ' / ')} · {co['sector']}"
+
+    lines = [header]
     if px:
         lines.append(
             f"- **Latest close ({px['trade_date']}):** {px['close_val']:.2f} · **1D:** {(px['return_1d_pct'] or 0):+.2f}% · **5D:** {(px['return_5d_pct'] or 0):+.2f}% · **vs 200D:** {(px['dist_200d_pct'] or 0):+.1f}%"
         )
-    if (focus_risk or not (focus_chain or focus_insider)) and rk.get("available"):
+    if (focus_risk or not (focus_chain or focus_insider or focus_quality or focus_catalyst)) and rk.get("available"):
         r5 = rk["risk_5y"]
         lines.append(
             f"- **5Y risk:** Max drawdown **{rk['dd_5y']['max_dd_pct']}%** · Volatility **{r5['ann_vol_pct']}%** ({rk['vol_regime']}) · Worst 5% avg day **{r5['cvar_95_pct']}%** · Sharpe **{r5['sharpe']}**"
         )
         if rk.get("best_month") and rk.get("worst_month"):
             lines.append(f"- **Seasonality (5Y median):** Best **{rk['best_month']['label']}** ({rk['best_month']['median_pct']:+.1f}%) · Worst **{rk['worst_month']['label']}** ({rk['worst_month']['median_pct']:+.1f}%)")
-    if cf.get("next_day_band_pct") and (focus_risk or not (focus_chain or focus_insider)):
+    if cf.get("next_day_band_pct") and (focus_risk or not (focus_chain or focus_insider or focus_quality or focus_catalyst)):
         lines.append(f"- **Conformal 80% next-day band:** `{cf['next_day_band_pct'][0]:+.2f}%` to `{cf['next_day_band_pct'][1]:+.2f}%` ({cf['conformal_atr_mult']:.2f}× ATR-14)")
-    if qs.get("overall_score") is not None:
-        lines.append(f"- **Quality score:** **{qs['overall_score']}/100** ({qs['coverage_count']}/{qs['coverage_total']} pillars) · Insiders: **{qs['insider_buys']}** buys / **{qs['insider_sells']}** sells")
-    if exp and (focus_chain or not (focus_risk or focus_insider)):
+    if qs.get("overall_score") is not None and (focus_quality or focus_insider or not focus_chain):
+        if focus_insider:
+            lines.append(f"- **Open-market insiders:** **{qs['insider_buys']}** buys vs **{qs['insider_sells']}** sells (ESOP/welfare-trust noise filtered out)")
+        lines.append(f"- **Quality score:** **{qs['overall_score']}/100** ({qs['coverage_count']}/{qs['coverage_total']} pillars)" + ("" if focus_insider else f" · Insiders: **{qs['insider_buys']}** buys / **{qs['insider_sells']}** sells"))
+    if exp and (focus_chain or not (focus_risk or focus_insider or focus_quality or focus_catalyst)):
         up = json.loads(exp["upstream_suppliers_json"] or "[]")[:4]
         dn = json.loads(exp["downstream_customers_json"] or "[]")[:4]
         rivals = json.loads(exp["direct_competitors_json"] or "[]")[:4]
@@ -340,7 +373,7 @@ def _format_company_answer(co: Dict[str, Any], q_low: str, *, db_path: str = "")
             lines.append(f"- **Direct rivals:** {', '.join(rivals)}")
     if dos and not focus_chain:
         lines.append(f"- **Top catalyst ({dos['direction']} · {dos['priced_in_status']}):** {dos['headline']}")
-    if tr["total_calls"] > 0:
+    if tr["total_calls"] > 0 and not focus_chain:
         lines.append(f"- **Past calls on `{tk}`:** {tr['total_calls']} logged ({tr['hits']}/{tr['graded_calls']} right" + (f", {tr['hit_rate_pct']}%" if tr["hit_rate_pct"] is not None else "") + ")")
 
     first_rival = ""
@@ -348,9 +381,17 @@ def _format_company_answer(co: Dict[str, Any], q_low: str, *, db_path: str = "")
         rv = json.loads(exp["direct_competitors_json"] or "[]")
         first_rival = str(rv[0]) if rv else ""
 
-    suggestions = [f"{tk} risks", f"Who supplies {tk}?", f"{tk} vs {first_rival}" if first_rival else f"Tell me about {tk}", "Market mood today"]
+    if focus_risk:
+        suggestions = [f"Who supplies {tk}?", f"{tk} insiders", f"{tk} vs {first_rival}" if first_rival else f"Tell me about {tk}", "Market mood today"]
+    elif focus_chain:
+        suggestions = [f"{tk} risks", f"{tk} vs {first_rival}" if first_rival else f"Tell me about {tk}", "Radar divergences", "Market mood today"]
+    else:
+        suggestions = [f"{tk} risks", f"Who supplies {tk}?", f"{tk} vs {first_rival}" if first_rival else f"Tell me about {tk}", "Market mood today"]
+
     return {
-        "intent": "company_snapshot",
+        "intent": intent_name,
+        "facet": facet_name,
+        "active_ticker": tk,
         "answer": "\n".join(lines),
         "suggestions": suggestions,
         "links": [
@@ -411,8 +452,14 @@ def _answer_hub_or_sector_filter(q_low: str, *, db_path: str = "") -> Optional[D
 
     if not matched_hubs and not matched_secs:
         return None
-    # Only trigger when user clearly asks to browse/list/filter stocks in a hub or sector
-    if not any(w in q_low for w in ("show", "list", "best", "top", "which", "stock", "stocks", "company", "companies", "leader", "filter", "view")):
+    # Detect compound modifiers ("oversold Indian banks", "US chip stocks with insider buying", etc.)
+    want_oversold = any(w in q_low for w in ("oversold", "below 200", "beaten down", "pullback", "dip"))
+    want_insider = any(w in q_low for w in ("insider", "exec buying", "buying"))
+    want_quality = any(w in q_low for w in ("high quality", "best quality", "top quality", "quality"))
+    want_momentum = any(w in q_low for w in ("uptrend", "momentum", "best return", "top performer", "winner", "1y"))
+    if not (want_oversold or want_insider or want_quality or want_momentum) and not any(
+        w in q_low for w in ("show", "list", "best", "top", "which", "stock", "stocks", "company", "companies", "leader", "filter", "view")
+    ):
         return None
 
     scr = v8_analytics.build_company_screener(db_path=db_path)
@@ -421,20 +468,45 @@ def _answer_hub_or_sector_filter(q_low: str, *, db_path: str = "") -> Optional[D
         rows = [r for r in rows if r.get("hub") == matched_hubs[0]]
     if matched_secs:
         rows = [r for r in rows if r.get("sector") == matched_secs[0]]
+    tags: List[str] = []
+    if want_oversold:
+        sub = [r for r in rows if r.get("dist_200d_pct") is not None and float(r["dist_200d_pct"]) < 0]
+        if sub:
+            rows = sub
+        tags.append("Below 200D")
+    if want_insider:
+        sub = [r for r in rows if (r.get("insider_buys") or 0) > (r.get("insider_sells") or 0)]
+        if sub:
+            rows = sub
+            tags.append("Net Insider Buying")
+    if want_quality:
+        tags.append("High Quality")
+    if want_momentum:
+        tags.append("1Y Momentum")
     if not rows:
         return None
 
-    rows.sort(key=lambda x: -(x.get("quality_score") if x.get("quality_score") is not None else -1))
-    lbl = " · ".join(x.replace("_", " / ") for x in (matched_hubs[:1] + matched_secs[:1]))
-    lines = [f"**{lbl} — Top {min(6, len(rows))} of {len(rows)} tracked companies**"]
+    if want_oversold:
+        rows.sort(key=lambda x: (x.get("dist_200d_pct") if x.get("dist_200d_pct") is not None else 999.0))
+    elif want_insider:
+        rows.sort(key=lambda x: -((x.get("insider_buys") or 0) - (x.get("insider_sells") or 0)))
+    elif want_momentum:
+        rows.sort(key=lambda x: -(x.get("return_1y_pct") if x.get("return_1y_pct") is not None else -999.0))
+    else:
+        rows.sort(key=lambda x: -(x.get("quality_score") if x.get("quality_score") is not None else -1))
+
+    lbl = " · ".join(x.replace("_", " / ") for x in (matched_hubs[:1] + matched_secs[:1] + tags))
+    lines = [f"**{lbl} — Top {min(6, len(rows))} of {len(rows)} matching companies**"]
     for r in rows[:6]:
         q_str = f"Q `{r['quality_score']}/100`" if r.get("quality_score") is not None else "Q `—`"
-        lines.append(f"- **`{r['ticker']}`** ({r['name'][:26]}): 1D `{r['return_1d_pct']}%` · 1Y `{r['return_1y_pct']}%` · vs 200D `{r['dist_200d_pct']}%` · {q_str}")
+        ins_str = f" · Ins `{r.get('insider_buys', 0)}/{r.get('insider_sells', 0)}`" if want_insider else ""
+        lines.append(f"- **`{r['ticker']}`** ({r['name'][:26]}): 1D `{r['return_1d_pct']}%` · 1Y `{r['return_1y_pct']}%` · vs 200D `{r['dist_200d_pct']}%` · {q_str}{ins_str}")
     top_tk = rows[0]["ticker"]
     return {
-        "intent": "hub_sector_filter",
+        "intent": "compound_filter" if tags else "hub_sector_filter",
+        "active_ticker": top_tk,
         "answer": "\n".join(lines),
-        "suggestions": [f"Tell me about {top_tk}", "Compare US and India", "Highest quality stocks"],
+        "suggestions": [f"Tell me about {top_tk}", f"{top_tk} risks", "Compare US and India"],
         "links": [
             {"label": "Open 150-Stock Screener", "href": "/screener"},
             {"label": f"Inspect {top_tk}", "href": f"/companies/{top_tk}"},
@@ -483,8 +555,10 @@ def answer_question(
     question: str,
     *,
     history: Optional[Sequence[Dict[str, str]]] = None,
+    last_facet: str = "",
     db_path: str = "",
 ) -> Dict[str, Any]:
+    t0 = time.monotonic()
     q = " ".join(str(question or "").split()).strip()
     if not q:
         return {
@@ -492,6 +566,7 @@ def answer_question(
             "intent": "help",
             "mode": "layer1_verified",
             "fallback_reason": "empty",
+            "latency_ms": 0,
             "answer": "Ask me anything about **any of the 150 tracked companies**, **top/oversold rankings**, **market breadth & CUSUM shifts**, **Oil/VIX event studies**, **Radar & FDR causal links**, **accuracy/Brier calibration**, or **how any page works**.",
             "links": [
                 {"label": "1-min brief", "href": "/briefing"},
@@ -505,8 +580,9 @@ def answer_question(
     companies = _load_company_index(db_path=db_path)
     matched_cos = _extract_companies(q, companies)
 
-    # Multi-turn pronoun resolution ("What is its risk?", "Compare it with AMD")
-    if _PRONOUN_RE.search(q_low):
+    # Multi-turn pronoun or short facet follow-up resolution ("What is its risk?", "Any insider activity?")
+    _is_short_facet = any(k in q_low for k in ("risk", "drawdown", "insider", "supplier", "customer", "rival", "supply chain", "quality", "catalyst", "headwind", "upside")) and len(q_low.split()) <= 6
+    if _PRONOUN_RE.search(q_low) or (_is_short_facet and not matched_cos and not any(k in q_low for k in ("top ", "best ", "most ", "which ", "stocks", "companies"))):
         ctx_co = _resolve_context_company(history, companies)
         if ctx_co and all(c["id"] != ctx_co["id"] for c in matched_cos):
             matched_cos.insert(0, ctx_co)
@@ -561,13 +637,31 @@ def answer_question(
     elif len(matched_cos) >= 1 and not any(k in q_low for k in ("how do i", "where is", "what is hrp", "what is brier")):
         result = _format_company_answer(matched_cos[0], q_low, db_path=db_path)
 
-    # 3B. Cross-universe 150-company rankings
+    # 3B. Cross-universe 150-company rankings (skip if user named a hub/sector so compound filters win!)
     elif any(k in q_low for k in ("highest quality", "best quality", "top quality", "biggest mover", "unusual move", "top mover", "biggest swing", "surprise move", "most oversold", "oversold", "biggest drop", "beaten down", "insider buy", "most insider", "insiders buying", "exec buying", "top performer", "best 1y", "best return", "strongest uptrend")):
-        result = _answer_universe_ranking(q_low, db_path=db_path)
+        hub_hit = _answer_hub_or_sector_filter(q_low, db_path=db_path)
+        result = hub_hit if hub_hit is not None else _answer_universe_ranking(q_low, db_path=db_path)
 
     # 3B2. Hub / Country / Industry filter & hub comparisons ("Show Indian stocks", "Compare US and India")
     if result is None and not matched_cos:
         result = _answer_hub_or_sector_filter(q_low, db_path=db_path)
+
+    # 3C0. Definitional Site Guide questions ("What is CUSUM?", "What is SHA-256 proof?", "What is HRP?")
+    # Skip when user asks for "our" / "current" / "latest" live stats (e.g. "What is our Brier score?")
+    if (
+        result is None
+        and q_low.startswith(("what is ", "what are ", "how does ", "how do ", "where is ", "where are "))
+        and not any(w in q_low for w in ("our ", "current ", "latest ", "today"))
+    ):
+        for item in _SITE_GUIDE:
+            if any(k in q_low for k in item["keys"]):
+                result = {
+                    "intent": "site_guide",
+                    "answer": f"**{item['title']}**\n{item['answer']}",
+                    "suggestions": ["Market mood today", "Highest quality stocks", "How accurate is Causal Lab?"],
+                    "links": item["links"],
+                }
+                break
 
     # 3C. Daily $100 Sim / "which company will grow" / "invest 100$"
     if result is None and any(k in q_low for k in ("daily 100", "daily $100", "$100", "100$", "invest 100", "dummy", "today's pick", "today pick", "top pick", "best pick", "basket", "will grow", "will go up", "which company", "which stock", "what if i invest")):
@@ -592,7 +686,7 @@ def answer_question(
         }
 
     # 4. Track record / Accuracy / Calibration / Proof Chain
-    elif any(k in q_low for k in ("accura", "track record", "hit rate", "how good", "brier", "rank ic", "proof", "sha", "scorecard", "calibration", "triple barrier")):
+    if result is None and any(k in q_low for k in ("accura", "track record", "hit rate", "how good", "brier", "rank ic", "proof", "sha", "scorecard", "calibration", "triple barrier")):
         cal = v9_calibration.build_calibration_and_mechanism_priors(db_path=db_path)
         tb = v9_calibration.evaluate_triple_barrier_grades(db_path=db_path)
         proof = verify_proof_chain(db_path=db_path)
@@ -617,7 +711,7 @@ def answer_question(
         }
 
     # 5. Radar / Divergences / FDR Causality / RRG
-    elif any(k in q_low for k in ("radar", "divergence", "stealth", "exhaustion", "ripple", "fdr", "granger", "transfer entropy", "causal link", "rotation", "rrg", "leading sector", "best industry")):
+    if result is None and any(k in q_low for k in ("radar", "divergence", "stealth", "exhaustion", "ripple", "fdr", "granger", "transfer entropy", "causal link", "rotation", "rrg", "leading sector", "leading industr", "top industr", "best industry")):
         rd = v8_intel.build_divergence_and_ripple_radar(db_path=db_path)
         rrg = v8_risk.build_relative_strength_matrix(db_path=db_path)
         fc = v8_research_engine.discover_fdr_supply_chain_causality(db_path=db_path)
@@ -638,7 +732,7 @@ def answer_question(
         }
 
     # 6. Macro Event-Study / Analogs
-    elif any(k in q_low for k in ("event study", "spike", "crash", "shock", "when oil", "when vix", "analog", "closest past")):
+    if result is None and any(k in q_low for k in ("event study", "spike", "crash", "shock", "when oil", "when vix", "analog", "closest past", "hurt by", "benefit from", "exposed to")):
         if "analog" in q_low or "closest" in q_low or "similar" in q_low:
             an = v8_analogs.find_macro_regime_analogs(top_k=5, db_path=db_path)
             lines = [f"**Closest Past Macro Regimes to `{an.get('today_date', '')}`**"]
@@ -671,7 +765,7 @@ def answer_question(
             }
 
     # 7. Earnings study
-    elif "earning" in q_low:
+    if result is None and "earning" in q_low:
         ea = v8_analogs.build_earnings_reaction_study(db_path=db_path)
         rd = v8_intel.build_divergence_and_ripple_radar(db_path=db_path)
         lines = [f"**Earnings Reaction Study (`N={ea['events_evaluated']}` stored dates)**"]
@@ -689,7 +783,7 @@ def answer_question(
         }
 
     # 8. Market Mood / Breadth / CUSUM / VIX
-    elif any(k in q_low for k in ("market mood", "regime", "breadth", "cusum", "today", "overview", "macro", "vix", "summary", "how are markets")):
+    if result is None and any(k in q_low for k in ("market mood", "regime", "breadth", "cusum", "today", "overview", "macro", "vix", "summary", "how are markets")):
         reg = get_latest_market_regime(db_path=db_path) or {}
         br = v8_analytics.build_global_market_breadth(db_path=db_path)
         cb = v8_research_engine.detect_cusum_structural_breaks(db_path=db_path)
@@ -763,11 +857,15 @@ def answer_question(
         }
 
     polished, mode, fb_reason = _try_layer2_local_llm(q, result["answer"], history=history)
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
     return {
         "question": q,
         "intent": result["intent"],
+        "facet": result.get("facet", ""),
+        "active_ticker": result.get("active_ticker", ""),
         "mode": mode,
         "fallback_reason": fb_reason,
+        "latency_ms": elapsed_ms,
         "answer": polished + advice_note,
         "links": result.get("links", []),
         "suggestions": result.get("suggestions", ["Market mood today", "Radar divergences", "How accurate is Causal Lab?"]),
