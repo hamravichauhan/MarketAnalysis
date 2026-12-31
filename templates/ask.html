@@ -4,10 +4,13 @@
 {% block content %}
 
 <div style="max-width:820px; margin:0 auto;">
-  <section class="today-head" style="padding-bottom:14px; margin-bottom:18px;">
-    <p class="today-kicker" style="margin-bottom:4px;">Number-locked &middot; Live SQLite data &middot; $0/mo &middot; Research only</p>
-    <h1 class="today-title" style="margin-bottom:4px;">Ask Causal Lab</h1>
-    <p class="muted" style="margin:0; font-size:14.5px;">Ask about any of the {{ stats.companies }} companies, market breadth, macro shocks, track record accuracy, or how any page works. Every number comes directly from stored verified data.</p>
+  <section class="today-head" style="padding-bottom:14px; margin-bottom:18px; display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:10px;">
+    <div>
+      <p class="today-kicker" style="margin-bottom:4px;">Multi-turn memory &middot; Number-locked &middot; Local Qwen AI on Space 2 &middot; $0/mo</p>
+      <h1 class="today-title" style="margin-bottom:4px;">Ask Causal Lab</h1>
+      <p class="muted" style="margin:0; font-size:14.5px;">Ask follow-ups naturally (&ldquo;what are its risks?&rdquo;, &ldquo;compare it with AMD&rdquo;), 150-stock rankings, or anything about the site.</p>
+    </div>
+    <button type="button" id="askClearBtn" class="btn sm ghost">Clear chat</button>
   </section>
 
   <div class="card" style="padding:0; overflow:hidden; display:flex; flex-direction:column; min-height:460px;">

@@ -2678,8 +2678,18 @@ async def api_chat_post(request: Request):
         body = await request.json()
     except Exception:
         body = {}
-    question = str((body or {}).get("question") or "").strip()[:400]
-    return chatbot_engine.answer_question(question)
+    payload = body if isinstance(body, dict) else {}
+    question = str(payload.get("question") or "").strip()[:400]
+    raw_hist = payload.get("history")
+    history = []
+    if isinstance(raw_hist, list):
+        for h in raw_hist[-6:]:
+            if isinstance(h, dict):
+                role = "assistant" if h.get("role") == "assistant" else "user"
+                content = str(h.get("content") or "").strip()[:500]
+                if content:
+                    history.append({"role": role, "content": content})
+    return chatbot_engine.answer_question(question, history=history)
 
 
 @app.get("/event-study", response_class=HTMLResponse)

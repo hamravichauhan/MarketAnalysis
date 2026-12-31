@@ -575,13 +575,16 @@ def answer_chat_with_qwen(
     question: str,
     verified_facts: str,
     *,
+    history: Optional[Sequence[Dict[str, str]]] = None,
     model_id: str = "",
-    max_new_tokens: int = 240,
+    max_new_tokens: int = 280,
 ) -> Optional[str]:
     """
     Layer 2 conversational AI polishing via open-weight local HF `Qwen/Qwen2.5-3B-Instruct`
     (zero external APIs, $0/month) running on Space 2 ZeroGPU A10G or CPU.
 
+    Accepts optional short `history` (`[{"role": "user"|"assistant", "content": "..."}]`)
+    so multi-turn follow-ups feel natural and coherent.
     Caller MUST verify output with `verifier.check_text_grounded()` against
     numbers/dates from `verified_facts` before displaying to any user.
     """
@@ -613,17 +616,25 @@ def answer_chat_with_qwen(
         tok = _CHAT_QWEN_CACHE["tokenizer"]
         mdl = _CHAT_QWEN_CACHE["model"]
         sys_prompt = (
-            "You are Causal Lab's intelligent, plain-English global market research assistant. "
-            "Answer the user's question clearly, naturally, and insightfully using ONLY the verified facts below. "
+            "You are Causal Lab's senior, plain-English global market research AI. "
+            "Synthesize an insightful, direct, well-structured answer using ONLY the verified facts provided. "
+            "Explain *what the numbers mean* and compare tradeoffs clearly. "
             "STRICT RULES: "
-            "1. NEVER invent, alter, estimate, or round any stock price, percentage, ratio, count, ticker, or date not present in the verified facts. "
-            "2. Highlight the key takeaway first, then supporting bullets. "
-            "3. Strictly research only — NEVER tell anyone to buy or sell."
+            "1. Copy EVERY number, percentage, ratio, count, ticker, and date EXACTLY from the verified facts — NEVER invent, estimate, or round new numbers. "
+            "2. Lead with a crisp 1-sentence bottom line, then 3–5 tight bullets. "
+            "3. Research only — NEVER tell anyone to buy or sell."
         )
-        messages = [
-            {"role": "system", "content": sys_prompt},
-            {"role": "user", "content": f"Question: {question}\n\nVerified Facts:\n{verified_facts}"},
-        ]
+        messages: List[Dict[str, str]] = [{"role": "system", "content": sys_prompt}]
+        if history:
+            for h in list(history)[-4:]:
+                role = "assistant" if h.get("role") == "assistant" else "user"
+                content = str(h.get("content") or "").strip()[:360]
+                if content:
+                    messages.append({"role": role, "content": content})
+        messages.append({
+            "role": "user",
+            "content": f"Question: {question}\n\nVerified Facts (use ONLY these numbers & dates):\n{verified_facts}",
+        })
         prompt = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         inputs = tok(prompt, return_tensors="pt")
         if use_cuda:

@@ -1,31 +1,21 @@
 """
-Causal Lab — Two-Layer Number-Locked AI Research Assistant (`chatbot_engine.py`).
+Causal Lab — Advanced Two-Layer Number-Locked AI Research Assistant (`chatbot_engine.py`).
 
-Layer 1 (Always-On, <25ms, $0/mo, Zero Hallucinations):
-  Deterministic SQLite tool-router + complete website guide covering:
-    - All 150 companies (price, quality 2x2, 5Y risk, conformal 80%, peers, supply chain, insiders, past calls)
-    - 2-company comparisons & multi-stock Portfolio Stress / HRP allocation
-    - Market regime, global breadth, 1Y percentiles, CUSUM regime shifts, macro shocks
-    - Divergence Radar, FDR-verified Granger + Transfer Entropy, 15-sector RRG
-    - 5Y Macro Event-Study, Macro Regime Analogs, Earnings Drift, Daily $100 Sim
-    - Track record, Platt+Bayesian Brier calibration, Rank IC, Triple-Barrier, SHA-256 Proof Chain
-    - Live FTS5 news & filings search
-    - Complete plain-English website guide & glossary with direct clickable links
-
-Layer 2 (Optional Space 2 Local GGUF Polish, Zero External APIs):
-  When `CAUSAL_CHAT_LLM=1` and a local GGUF model is configured, polishes Layer 1's
-  verified text into smoother conversational prose and passes it strictly through
-  `verifier.check_text_grounded()`. Falls back immediately to Layer 1 if unavailable
-  or if even a single number/date is ungrounded.
-
-Strictly research-only — NOT financial advice.
+Upgrades (v2):
+  - Multi-turn conversation memory (`history`) with pronoun resolution ("it", "its", "that stock", "same")
+  - Cross-universe 150-stock rankings (top quality, biggest movers, unusual sigma, oversold, insider buys, safest/riskiest)
+  - Focused company facets (risk/drawdown, insiders, supply chain/competitors, seasonality, past calls)
+  - Dynamic context-aware follow-up suggestion chips returned after every reply
+  - Layer 2 native HF `Qwen/Qwen2.5-3B-Instruct` polish with conversation context + strict
+    `verifier.check_text_grounded()` Number Lock & honest fallback reason telemetry
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import config as _cfg
 from connectors.macro_feeds import get_latest_macro_snapshot, get_latest_market_regime
@@ -42,7 +32,6 @@ import v8_risk
 import v9_calibration
 import verifier
 
-# Complete plain-English Website Guide & Glossary
 _SITE_GUIDE: List[Dict[str, Any]] = [
     {
         "keys": ("screener", "filter stocks", "find stock", "preset"),
@@ -71,25 +60,25 @@ _SITE_GUIDE: List[Dict[str, Any]] = [
     {
         "keys": ("brier", "rank ic", "calibration", "triple barrier", "triple-barrier", "fundamental law"),
         "title": "V9 Proper Scoring & Calibration",
-        "answer": "On **Accuracy** (`/lab`), we score predictions honestly using: (1) **Spearman Rank IC** (rank correlation between match strength and realized excess alpha), (2) **Brier Score & Brier Skill Score** (strictly proper probability score; `> 0` beats base-rate guessing), (3) **Platt + Bayesian Mechanism Priors** (fixes overconfidence), and (4) **Triple-Barrier Grading** (checks whether `±1.5× ATR` profit target or stop hit first).",
+        "answer": "On **Accuracy** (`/lab`), we score predictions honestly using: (1) **Spearman Rank IC**, (2) **Brier Score & Brier Skill Score** (`> 0` beats base-rate guessing), (3) **Platt + Bayesian Mechanism Priors** (fixes overconfidence), and (4) **Triple-Barrier Grading** (checks whether `±1.5× ATR` profit target or stop hit first).",
         "links": [{"label": "Open Accuracy lab", "href": "/lab"}],
     },
     {
         "keys": ("cusum", "structural break", "regime shift"),
         "title": "CUSUM Early Regime-Shift Filter",
-        "answer": "**CUSUM** (cumulative sum) tracks sustained deviations in daily macro returns and flags regime shifts days or weeks earlier than slow 200-day moving averages. You can view the latest 60-day macro breaks on the **Global markets** page.",
+        "answer": "**CUSUM** (cumulative sum) tracks sustained deviations in daily macro returns and flags regime shifts days or weeks earlier than slow 200-day moving averages. View the latest 60-day macro breaks on **Global markets**.",
         "links": [{"label": "Open Global markets", "href": "/macro"}],
     },
     {
         "keys": ("conformal", "prediction band", "80% band", "next-day band"),
         "title": "Split Conformal 80% Next-Day Band",
-        "answer": "Every company page includes a **Split Conformal 80% band** computed from its volatility-scaled calibration residuals (`|1D return| / ATR-14`) over the last ~259 days. Unlike rigid Gaussian guesses, conformal bands adapt automatically to calm vs. crisis regimes.",
+        "answer": "Every company page includes a **Split Conformal 80% band** computed from its volatility-scaled calibration residuals (`|1D return| / ATR-14`) over the last ~259 days — adapting automatically to calm vs. crisis regimes.",
         "links": [{"label": "Browse companies", "href": "/companies"}],
     },
     {
         "keys": ("granger", "transfer entropy", "fdr", "benjamini", "causal highway"),
         "title": "FDR-Verified Supply-Chain Causality",
-        "answer": "We test 260 directed supply-chain edges using **linear Granger lag-1 regression** plus **non-linear 3-state Transfer Entropy (bits)**, then apply **Benjamini-Hochberg FDR** (`q < 0.10`) to prune false discoveries caused by multiple testing.",
+        "answer": "We test 260 directed supply-chain edges using **linear Granger lag-1 regression** plus **non-linear 3-state Transfer Entropy (bits)**, then apply **Benjamini-Hochberg FDR** (`q < 0.10`) to prune false discoveries.",
         "links": [{"label": "View on Radar", "href": "/radar"}],
     },
     {
@@ -107,7 +96,7 @@ _SITE_GUIDE: List[Dict[str, Any]] = [
     {
         "keys": ("proof", "sha-256", "sha256", "tamper", "immutable", "how it works", "methodology"),
         "title": "SHA-256 Daily Proof & How It Works",
-        "answer": "Every locked call is protected by SQLite `BEFORE UPDATE/DELETE` immutability triggers — past predictions are never altered or backtested with hindsight. Each day's snapshot is chained with **SHA-256** on the **Daily proof** page.",
+        "answer": "Every locked call is protected by SQLite `BEFORE UPDATE/DELETE` immutability triggers — past predictions are never altered or backtested with hindsight. Each day's snapshot is chained with **SHA-256** on **Daily proof**.",
         "links": [
             {"label": "Open Daily proof", "href": "/proof"},
             {"label": "How it works", "href": "/methodology"},
@@ -116,12 +105,16 @@ _SITE_GUIDE: List[Dict[str, Any]] = [
     {
         "keys": ("watchlist", "star", "export", "import", "dark mode", "theme", "shortcut", "search"),
         "title": "Watchlist, Search & Theme",
-        "answer": "Click any **☆** star to save companies in your browser's zero-login **Watchlist** drawer (top right). From there you can click **Stress-test ★** or **Export/Import JSON**. Press **`/`** or **`Cmd+K`** anytime to search companies/topics, and use the top-right button to toggle Light / **True Obsidian** Dark Mode.",
+        "answer": "Click any **☆** star to save companies in your zero-login **Watchlist** drawer (top right) with **Stress-test ★** and **Export/Import JSON**. Press **`/`** or **`Cmd+K`** anytime to search, and toggle Light / **True Obsidian** Dark Mode top right.",
         "links": [{"label": "Browse companies", "href": "/companies"}],
     },
 ]
 
-_ADVICE_RE = re.compile(r"\b(should i buy|should i sell|what should i invest|buy or sell|is .* a buy|give me a trade|guaranteed return|price target|stock tip|which company will grow|which stock will grow|if i invest)\b", re.I)
+_ADVICE_RE = re.compile(
+    r"\b(should i buy|should i sell|what should i invest|buy or sell|is .* a buy|give me a trade|guaranteed return|price target|stock tip|which company will grow|which stock will grow|if i invest)\b",
+    re.I,
+)
+_PRONOUN_RE = re.compile(r"\b(it|its|this company|that company|this stock|that stock|same one|same stock|them)\b", re.I)
 
 _MACRO_TRIGGER_MAP = [
     ("BRENT", ("oil", "brent", "crude")),
@@ -154,7 +147,6 @@ def _extract_companies(question: str, companies: List[Dict[str, Any]]) -> List[D
     found: List[Dict[str, Any]] = []
     seen_ids = set()
 
-    # 1. Exact ticker match (e.g., NVDA, TCS.NS, ASML.AS, 005930.KS)
     tokens = set(re.findall(r"[A-Za-z0-9.&-]{2,15}", q.upper()))
     for co in companies:
         tk = str(co["ticker"]).upper()
@@ -166,7 +158,6 @@ def _extract_companies(question: str, companies: List[Dict[str, Any]]) -> List[D
         if len(found) >= 6:
             return found
 
-    # 2. Company name substring match (common words avoided by >=4 char check)
     for co in companies:
         if co["id"] in seen_ids:
             continue
@@ -182,71 +173,82 @@ def _extract_companies(question: str, companies: List[Dict[str, Any]]) -> List[D
                 found.append(co)
         if len(found) >= 6:
             return found
-
     return found
 
 
+def _resolve_context_company(history: Optional[Sequence[Dict[str, str]]], companies: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not history:
+        return None
+    recent = list(history)[-6:]
+    # Prefer the user's most recently mentioned company so supply-chain peers in bot replies don't hijack context
+    for turn in reversed(recent):
+        if turn.get("role") == "user":
+            found = _extract_companies(str(turn.get("content") or ""), companies)
+            if found:
+                return found[0]
+    for turn in reversed(recent):
+        first_line = str(turn.get("content") or "").split("\n", 1)[0]
+        found = _extract_companies(first_line, companies)
+        if found:
+            return found[0]
+    return None
+
+
 def _collect_numbers_from_text(text: str) -> Tuple[List[float], List[str]]:
-    nums: List[float] = []
-    for _, val, _ in verifier.extract_numeric_tokens(text):
-        nums.append(val)
-    dates = verifier.extract_iso_dates(text)
-    return nums, dates
+    nums = [val for _, val, _ in verifier.extract_numeric_tokens(text)]
+    return nums, verifier.extract_iso_dates(text)
 
 
-def _try_layer2_local_llm(question: str, verified_answer: str) -> Tuple[str, str]:
+def _try_layer2_local_llm(
+    question: str,
+    verified_answer: str,
+    *,
+    history: Optional[Sequence[Dict[str, str]]] = None,
+) -> Tuple[str, str, str]:
     """
-    Optional Layer 2 conversational AI polish via open-weight local models on Space 2:
-      1. Native Hugging Face `Qwen/Qwen2.5-3B-Instruct` (`local_models.answer_chat_with_qwen`)
-      2. Optional local `.gguf` fallback (`CAUSAL_GGUF_PATH`) if configured
-    Every single number/date in the rewritten output MUST pass `verifier.check_text_grounded()`.
-    Falls back seamlessly to Layer 1 on any error, disabled flag, or ungrounded number/date.
+    Returns (final_text, mode, fallback_reason).
+    Every rewritten number/date MUST pass `verifier.check_text_grounded()`.
     """
     if _cfg.is_testing_mode():
-        return verified_answer, "layer1_verified"
+        return verified_answer, "layer1_verified", "testing_mode"
     if os.getenv("CAUSAL_CHAT_LLM", "0").strip() != "1":
-        return verified_answer, "layer1_verified"
+        return verified_answer, "layer1_verified", "disabled"
     if not local_models.local_models_enabled():
-        return verified_answer, "layer1_verified"
+        return verified_answer, "layer1_verified", "models_disabled"
 
     gt_nums, gt_dates = _collect_numbers_from_text(verified_answer)
-
-    # Path A: Native HF Qwen (already shipped in Space 2 requirements!)
-    hf_cand = local_models.answer_chat_with_qwen(question, verified_answer)
+    hf_cand = local_models.answer_chat_with_qwen(question, verified_answer, history=history)
     if hf_cand:
         ok, _bad = verifier.check_text_grounded(hf_cand, gt_nums, gt_dates)
         if ok:
-            return hf_cand, "layer2_qwen_verified"
+            return hf_cand, "layer2_qwen_verified", "ok"
+        return verified_answer, "layer1_verified", "number_lock_rejected"
 
-    # Path B: Optional local GGUF fallback
     gguf_path = os.getenv("CAUSAL_GGUF_PATH", "").strip()
     if not gguf_path or not os.path.exists(gguf_path):
-        return verified_answer, "layer1_verified"
+        return verified_answer, "layer1_verified", "no_local_model"
 
     try:
         from llama_cpp import Llama  # type: ignore
 
         llm = Llama(model_path=gguf_path, n_ctx=2048, n_threads=4, verbose=False)
         prompt = (
-            "You are Causal Lab's calm research assistant. Rewrite the verified facts below into "
-            "a concise, friendly answer to the user's question. NEVER add, round, or invent any "
-            "number, percentage, or date not present in the verified facts. Do NOT give financial advice.\n\n"
-            f"Question: {question}\n\n"
-            f"Verified Facts:\n{verified_answer}\n\nAnswer:"
+            "Rewrite the verified facts clearly. NEVER add, alter, or invent any number or date. "
+            f"Question: {question}\n\nVerified Facts:\n{verified_answer}\n\nAnswer:"
         )
         out = llm(prompt, max_tokens=260, temperature=0.1, stop=["\n\nQuestion:"])
         cand = str(out["choices"][0]["text"] or "").strip()
-        if not cand or len(cand) < 20:
-            return verified_answer, "layer1_verified"
-        ok, _bad = verifier.check_text_grounded(cand, gt_nums, gt_dates)
-        if not ok:
-            return verified_answer, "layer1_verified"
-        return cand, "layer2_qwen_verified"
+        if cand and len(cand) >= 20:
+            ok, _bad = verifier.check_text_grounded(cand, gt_nums, gt_dates)
+            if ok:
+                return cand, "layer2_qwen_verified", "ok"
+            return verified_answer, "layer1_verified", "number_lock_rejected"
     except Exception:
-        return verified_answer, "layer1_verified"
+        pass
+    return verified_answer, "layer1_verified", "llm_error"
 
 
-def _format_company_answer(co: Dict[str, Any], db_path: str = "") -> Dict[str, Any]:
+def _format_company_answer(co: Dict[str, Any], q_low: str, *, db_path: str = "") -> Dict[str, Any]:
     cid = int(co["id"])
     tk = str(co["ticker"])
     nm = str(co["name"])
@@ -273,36 +275,50 @@ def _format_company_answer(co: Dict[str, Any], db_path: str = "") -> Dict[str, A
     cf = v8_research_engine.compute_split_conformal_band(tk, alpha=0.20, db_path=db_path)
     tr = v8_analytics.build_company_track_record(cid, ticker=tk, db_path=db_path)
 
+    # Detect focused facet questions for sharper, more intelligent answers
+    focus_risk = any(k in q_low for k in ("risk", "drawdown", "safe", "volatil", "var", "cvar", "worst", "sharpe", "band"))
+    focus_chain = any(k in q_low for k in ("supplier", "customer", "rival", "competitor", "peer", "supply chain"))
+    focus_insider = any(k in q_low for k in ("insider", "executive", "ceo", "buying", "selling"))
+
     lines = [f"**{nm} (`{tk}`)** — {co['hub'].replace('_', ' / ')} · {co['sector']}"]
     if px:
         lines.append(
             f"- **Latest close ({px['trade_date']}):** {px['close_val']:.2f} · **1D:** {(px['return_1d_pct'] or 0):+.2f}% · **5D:** {(px['return_5d_pct'] or 0):+.2f}% · **vs 200D:** {(px['dist_200d_pct'] or 0):+.1f}%"
         )
-    if qs.get("overall_score") is not None:
-        lines.append(f"- **Quality score:** **{qs['overall_score']}/100** ({qs['coverage_count']}/{qs['coverage_total']} pillars) · Insiders: {qs['insider_buys']} buys / {qs['insider_sells']} sells.")
-    if rk.get("available"):
+    if (focus_risk or not (focus_chain or focus_insider)) and rk.get("available"):
         r5 = rk["risk_5y"]
         lines.append(
-            f"- **5Y risk:** Max drawdown **{rk['dd_5y']['max_dd_pct']}%** · Volatility **{r5['ann_vol_pct']}%** ({rk['vol_regime']}) · Worst 5% avg day **{r5['cvar_95_pct']}%** · Sharpe **{r5['sharpe']}**."
+            f"- **5Y risk:** Max drawdown **{rk['dd_5y']['max_dd_pct']}%** · Volatility **{r5['ann_vol_pct']}%** ({rk['vol_regime']}) · Worst 5% avg day **{r5['cvar_95_pct']}%** · Sharpe **{r5['sharpe']}**"
         )
         if rk.get("best_month") and rk.get("worst_month"):
-            lines.append(f"- **Seasonality (5Y median):** Best **{rk['best_month']['label']}** ({rk['best_month']['median_pct']:+.1f}%) · Worst **{rk['worst_month']['label']}** ({rk['worst_month']['median_pct']:+.1f}%).")
-    if cf.get("next_day_band_pct"):
-        lines.append(f"- **Conformal 80% next-day band:** `{cf['next_day_band_pct'][0]:+.2f}%` to `{cf['next_day_band_pct'][1]:+.2f}%` ({cf['conformal_atr_mult']:.2f}× ATR-14).")
-    if exp:
-        import json as _j
-        up = _j.loads(exp["upstream_suppliers_json"] or "[]")[:4]
-        dn = _j.loads(exp["downstream_customers_json"] or "[]")[:4]
+            lines.append(f"- **Seasonality (5Y median):** Best **{rk['best_month']['label']}** ({rk['best_month']['median_pct']:+.1f}%) · Worst **{rk['worst_month']['label']}** ({rk['worst_month']['median_pct']:+.1f}%)")
+    if cf.get("next_day_band_pct") and (focus_risk or not (focus_chain or focus_insider)):
+        lines.append(f"- **Conformal 80% next-day band:** `{cf['next_day_band_pct'][0]:+.2f}%` to `{cf['next_day_band_pct'][1]:+.2f}%` ({cf['conformal_atr_mult']:.2f}× ATR-14)")
+    if qs.get("overall_score") is not None:
+        lines.append(f"- **Quality score:** **{qs['overall_score']}/100** ({qs['coverage_count']}/{qs['coverage_total']} pillars) · Insiders: **{qs['insider_buys']}** buys / **{qs['insider_sells']}** sells")
+    if exp and (focus_chain or not (focus_risk or focus_insider)):
+        up = json.loads(exp["upstream_suppliers_json"] or "[]")[:4]
+        dn = json.loads(exp["downstream_customers_json"] or "[]")[:4]
+        rivals = json.loads(exp["direct_competitors_json"] or "[]")[:4]
         if up or dn:
-            lines.append(f"- **Supply chain:** Suppliers {', '.join(up) or 'broad'} → Customers {', '.join(dn) or 'broad'}.")
-    if dos:
+            lines.append(f"- **Supply chain:** Suppliers {', '.join(up) or 'broad'} → Customers {', '.join(dn) or 'broad'}")
+        if focus_chain and rivals:
+            lines.append(f"- **Direct rivals:** {', '.join(rivals)}")
+    if dos and not focus_chain:
         lines.append(f"- **Top catalyst ({dos['direction']} · {dos['priced_in_status']}):** {dos['headline']}")
     if tr["total_calls"] > 0:
-        lines.append(f"- **Past calls on `{tk}`:** {tr['total_calls']} logged ({tr['hits']}/{tr['graded_calls']} right" + (f", {tr['hit_rate_pct']}%" if tr["hit_rate_pct"] is not None else "") + ").")
+        lines.append(f"- **Past calls on `{tk}`:** {tr['total_calls']} logged ({tr['hits']}/{tr['graded_calls']} right" + (f", {tr['hit_rate_pct']}%" if tr["hit_rate_pct"] is not None else "") + ")")
 
+    first_rival = ""
+    if exp:
+        rv = json.loads(exp["direct_competitors_json"] or "[]")
+        first_rival = str(rv[0]) if rv else ""
+
+    suggestions = [f"{tk} risks", f"Who supplies {tk}?", f"{tk} vs {first_rival}" if first_rival else f"Tell me about {tk}", "Market mood today"]
     return {
         "intent": "company_snapshot",
         "answer": "\n".join(lines),
+        "suggestions": suggestions,
         "links": [
             {"label": f"Open {tk} page", "href": f"/companies/{tk}"},
             {"label": "Download memo (.md)", "href": f"/api/v8/company/{tk}/tearsheet.md"},
@@ -311,31 +327,75 @@ def _format_company_answer(co: Dict[str, Any], db_path: str = "") -> Dict[str, A
     }
 
 
-def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
-    """Main entry point for `/api/chat` and `/ask`."""
+def _answer_universe_ranking(q_low: str, *, db_path: str = "") -> Optional[Dict[str, Any]]:
+    scr = v8_analytics.build_company_screener(db_path=db_path)
+    rows = scr.get("rows") or []
+    if not rows:
+        return None
+
+    if any(k in q_low for k in ("highest quality", "best quality", "top quality", "strongest fundamental")):
+        ranked = sorted([r for r in rows if r.get("quality_score") is not None], key=lambda x: -x["quality_score"])[:6]
+        title = "Top 6 Highest Quality-Score Companies"
+        body = [f"- **`{r['ticker']}`** ({r['hub'].replace('_', ' / ')}): Quality **{r['quality_score']}/100** · 1Y `{r['return_1y_pct']}%` · vs 200D `{r['dist_200d_pct']}%`" for r in ranked]
+    elif any(k in q_low for k in ("biggest mover", "unusual move", "top mover", "biggest swing", "surprise move")):
+        vm = v8_analytics.build_volatility_adjusted_movers(limit=6, db_path=db_path)
+        title = "Top 6 Unusual Volatility-Adjusted Movers (σ vs ATR-14)"
+        body = [f"- **`{m['ticker']}`** ({m['hub'].replace('_', ' / ')}): **{m['return_1d_pct']:+.2f}%** (`{m['surprise_sigma']:+.2f}σ`, ATR `{m['atr_14_pct']:.2f}%`)" for m in (vm.get("movers") or [])[:6]]
+    elif any(k in q_low for k in ("most oversold", "oversold", "biggest drop", "beaten down")):
+        ranked = sorted([r for r in rows if r.get("dist_200d_pct") is not None], key=lambda x: x["dist_200d_pct"])[:6]
+        title = "Top 6 Most Below 200-Day Average (Oversold Watch)"
+        body = [f"- **`{r['ticker']}`** ({r['hub'].replace('_', ' / ')}): vs 200D **`{r['dist_200d_pct']:+.1f}%`** · Quality `{r['quality_score']}/100`" for r in ranked]
+    elif any(k in q_low for k in ("insider buy", "most insider", "insiders buying", "exec buying")):
+        ranked = sorted([r for r in rows if (r.get("insider_buys") or 0) > (r.get("insider_sells") or 0)], key=lambda x: -x["insider_buys"])[:6]
+        title = "Top 6 Companies with Net Insider Buying"
+        body = [f"- **`{r['ticker']}`** ({r['hub'].replace('_', ' / ')}): **{r['insider_buys']}** buys / `{r['insider_sells']}` sells · 1D `{r['return_1d_pct']}%`" for r in ranked]
+    elif any(k in q_low for k in ("top performer", "best 1y", "best return", "strongest uptrend", "leading stock")):
+        ranked = sorted([r for r in rows if r.get("return_1y_pct") is not None], key=lambda x: -x["return_1y_pct"])[:6]
+        title = "Top 6 Strongest 1-Year Performers"
+        body = [f"- **`{r['ticker']}`** ({r['hub'].replace('_', ' / ')}): 1Y **`{r['return_1y_pct']:+.1f}%`** · vs 200D `{r['dist_200d_pct']}%`" for r in ranked]
+    else:
+        return None
+
+    return {
+        "intent": "universe_ranking",
+        "answer": "\n".join([f"**{title}**"] + body),
+        "suggestions": ["Highest quality stocks", "Biggest movers today", "Most oversold stocks", "Open screener"],
+        "links": [{"label": "Open 150-Stock Screener", "href": "/screener"}],
+    }
+
+
+def answer_question(
+    question: str,
+    *,
+    history: Optional[Sequence[Dict[str, str]]] = None,
+    db_path: str = "",
+) -> Dict[str, Any]:
     q = " ".join(str(question or "").split()).strip()
     if not q:
         return {
             "question": "",
             "intent": "help",
             "mode": "layer1_verified",
-            "answer": "Ask me anything about **any of the 150 tracked companies**, **market breadth & CUSUM shifts**, **Oil/VIX event studies**, **Radar & FDR causal links**, **track record accuracy**, or **how any page on Causal Lab works**.",
+            "fallback_reason": "empty",
+            "answer": "Ask me anything about **any of the 150 tracked companies**, **top/oversold rankings**, **market breadth & CUSUM shifts**, **Oil/VIX event studies**, **Radar & FDR causal links**, **accuracy/Brier calibration**, or **how any page works**.",
             "links": [
                 {"label": "1-min brief", "href": "/briefing"},
                 {"label": "Labs hub", "href": "/explore"},
                 {"label": "Screener", "href": "/screener"},
             ],
-            "suggestions": [
-                "What's the market mood today?",
-                "Tell me about NVDA",
-                "Compare NVDA and AMD",
-                "How accurate is Causal Lab?",
-            ],
+            "suggestions": ["Market mood today", "Tell me about NVDA", "Top quality stocks", "How accurate is Causal Lab?"],
         }
 
     q_low = q.lower()
     companies = _load_company_index(db_path=db_path)
     matched_cos = _extract_companies(q, companies)
+
+    # Multi-turn pronoun resolution ("What is its risk?", "Compare it with AMD")
+    if _PRONOUN_RE.search(q_low):
+        ctx_co = _resolve_context_company(history, companies)
+        if ctx_co and all(c["id"] != ctx_co["id"] for c in matched_cos):
+            matched_cos.insert(0, ctx_co)
+
     advice_note = ""
     if _ADVICE_RE.search(q):
         advice_note = "\n\n*Research only — I cannot tell you to buy or sell. Above are verified stored facts to help you judge for yourself.*"
@@ -355,12 +415,13 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
                 f"- **1Y Vol:** {pf['port_1y']['ann_vol_pct']}% (diversification shaved **{pf['diversification_benefit_pct']}%** vs avg single stock)",
             ]
             if w_txt:
-                lines.append(f"- **HRP suggested weights:** {w_txt} (vs equal-weight {hrp.get('equal_weight_pct')}%)")
+                lines.append(f"- **HRP suggested weights (shrinkage δ={hrp.get('shrinkage_delta', '—')}):** {w_txt} (vs equal-weight {hrp.get('equal_weight_pct')}%)")
             if pf.get("alerts"):
                 lines.append(f"- **Alerts:** {'; '.join(pf['alerts'][:2])}")
             result = {
                 "intent": "portfolio_check",
                 "answer": "\n".join(lines),
+                "suggestions": ["What is HRP?", "Market mood today", "Radar divergences"],
                 "links": [{"label": "Open full Portfolio lab", "href": f"/portfolio?tickers={','.join(tks)}"}],
             }
 
@@ -370,23 +431,26 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
         snaps = v8_risk.build_peer_comparison_snapshot(int(matched_cos[0]["id"]), [t2], db_path=db_path)
         lines = [f"**Side-by-side: `{t1}` vs `{t2}`**"]
         for s in snaps:
-            lines.append(
-                f"- **`{s['ticker']}`**: 5D `{s['ret_5d_pct']}%` · 1Y `{s['ret_1y_pct']}%` · vs 200D `{s['dist_200d_pct']}%` · 1Y Vol `{s['vol_1y_pct']}%` · Quality `{s['quality_score']}/100`"
-            )
+            lines.append(f"- **`{s['ticker']}`**: 5D `{s['ret_5d_pct']}%` · 1Y `{s['ret_1y_pct']}%` · vs 200D `{s['dist_200d_pct']}%` · 1Y Vol `{s['vol_1y_pct']}%` · Quality `{s['quality_score']}/100`")
         result = {
             "intent": "compare_companies",
             "answer": "\n".join(lines),
+            "suggestions": [f"Portfolio risk {t1} {t2}", f"{t1} risks", f"{t2} risks"],
             "links": [
                 {"label": f"Compare {t1} & {t2}", "href": f"/compare?view=companies&t={t1}&t={t2}&days=252"},
                 {"label": "Stress-test together", "href": f"/portfolio?tickers={t1},{t2}"},
             ],
         }
 
-    # 3. Single company deep dive
+    # 3. Single company deep dive (with focused facet detection)
     elif len(matched_cos) >= 1 and not any(k in q_low for k in ("how do i", "where is", "what is hrp", "what is brier")):
-        result = _format_company_answer(matched_cos[0], db_path=db_path)
+        result = _format_company_answer(matched_cos[0], q_low, db_path=db_path)
 
-    # 3B. Daily $100 Sim / "which company will grow" / "invest 100$" (MUST check before generic "today" market_pulse!)
+    # 3B. Cross-universe 150-company rankings
+    elif any(k in q_low for k in ("highest quality", "best quality", "top quality", "biggest mover", "unusual move", "top mover", "biggest swing", "surprise move", "most oversold", "oversold", "biggest drop", "beaten down", "insider buy", "most insider", "insiders buying", "exec buying", "top performer", "best 1y", "best return", "strongest uptrend")):
+        result = _answer_universe_ranking(q_low, db_path=db_path)
+
+    # 3C. Daily $100 Sim / "which company will grow" / "invest 100$"
     elif any(k in q_low for k in ("daily 100", "daily $100", "$100", "100$", "invest 100", "dummy", "today's pick", "today pick", "top pick", "best pick", "basket", "will grow", "will go up", "which company", "which stock", "what if i invest")):
         sim = daily_sim.build_daily_sim_view(db_path=db_path)
         longs = [x for x in (sim.get("latest_long_basket") or []) if x.get("ticker") != "CASH"]
@@ -400,6 +464,7 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
         result = {
             "intent": "daily_sim",
             "answer": "\n".join(lines),
+            "suggestions": ["How accurate is Causal Lab?", "Market mood today", "Radar divergences"],
             "links": [
                 {"label": "Open Daily $100 Sim", "href": "/daily-sim"},
                 {"label": "Open 150-Stock Screener", "href": "/screener"},
@@ -424,6 +489,7 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
         result = {
             "intent": "track_record",
             "answer": "\n".join(lines),
+            "suggestions": ["What is Brier Score?", "Daily $100 basket", "Market mood today"],
             "links": [
                 {"label": "Accuracy & Calibration", "href": "/lab"},
                 {"label": "Daily Proof Ledger", "href": "/proof"},
@@ -431,7 +497,7 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
             ],
         }
 
-    # 6. Radar / Divergences / FDR Causality / RRG
+    # 5. Radar / Divergences / FDR Causality / RRG
     elif any(k in q_low for k in ("radar", "divergence", "stealth", "exhaustion", "ripple", "fdr", "granger", "transfer entropy", "causal link", "rotation", "rrg", "leading sector", "best industry")):
         rd = v8_intel.build_divergence_and_ripple_radar(db_path=db_path)
         rrg = v8_risk.build_relative_strength_matrix(db_path=db_path)
@@ -448,10 +514,11 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
         result = {
             "intent": "radar",
             "answer": "\n".join(lines),
+            "suggestions": ["Top insider buys", "Oil spike event study", "Most oversold stocks"],
             "links": [{"label": "Open Radar", "href": "/radar"}],
         }
 
-    # 7. Macro Event-Study (Oil, VIX, US10Y, Copper, etc.)
+    # 6. Macro Event-Study / Analogs
     elif any(k in q_low for k in ("event study", "spike", "crash", "shock", "when oil", "when vix", "analog", "closest past")):
         if "analog" in q_low or "closest" in q_low or "similar" in q_low:
             an = v8_analogs.find_macro_regime_analogs(top_k=5, db_path=db_path)
@@ -461,6 +528,7 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
             result = {
                 "intent": "macro_analogs",
                 "answer": "\n".join(lines),
+                "suggestions": ["Oil spike event study", "VIX panic event study", "Market mood today"],
                 "links": [{"label": "Open Event study", "href": "/event-study"}],
             }
         else:
@@ -479,10 +547,11 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
             result = {
                 "intent": "event_study",
                 "answer": "\n".join(lines),
+                "suggestions": ["Closest past macro regimes", "Market mood today", "Biggest movers today"],
                 "links": [{"label": "Explore Event study", "href": f"/event-study?series={trig}&dir={d_dir}&sigma=2.0"}],
             }
 
-    # 7B. Earnings reaction study / upcoming earnings
+    # 7. Earnings study
     elif "earning" in q_low:
         ea = v8_analogs.build_earnings_reaction_study(db_path=db_path)
         rd = v8_intel.build_divergence_and_ripple_radar(db_path=db_path)
@@ -493,6 +562,7 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
         result = {
             "intent": "earnings_study",
             "answer": "\n".join(lines),
+            "suggestions": ["Radar divergences", "Highest quality stocks", "Market mood today"],
             "links": [
                 {"label": "Open Event study", "href": "/event-study"},
                 {"label": "Open Radar", "href": "/radar"},
@@ -517,6 +587,7 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
         result = {
             "intent": "market_pulse",
             "answer": "\n".join(lines),
+            "suggestions": ["Daily $100 basket", "Biggest movers today", "Closest past macro regimes"],
             "links": [
                 {"label": "1-min brief", "href": "/briefing"},
                 {"label": "Global markets", "href": "/macro"},
@@ -530,6 +601,7 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
                 result = {
                     "intent": "site_guide",
                     "answer": f"**{item['title']}**\n{item['answer']}",
+                    "suggestions": ["Market mood today", "Highest quality stocks", "How accurate is Causal Lab?"],
                     "links": item["links"],
                 }
                 break
@@ -544,19 +616,26 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
                 lines.append(f"- **{h['event_date']}** — {h['title']}")
                 if h.get("slug"):
                     links.append({"label": str(h["title"])[:28] + "…", "href": f"/events/{h['slug']}"})
-            result = {"intent": "news_search", "answer": "\n".join(lines), "links": links[:3]}
+            result = {
+                "intent": "news_search",
+                "answer": "\n".join(lines),
+                "suggestions": ["Radar divergences", "Market mood today", "Tell me about NVDA"],
+                "links": links[:3],
+            }
 
-    # 11. Friendly general fallback with complete menu
+    # 11. Friendly general fallback
     if result is None:
         result = {
             "intent": "help",
             "answer": (
-                "I didn't find an exact match for that phrasing, so here's what I can answer immediately using **live verified data**:\n"
-                "- **Any company:** *\"Tell me about NVDA\"*, *\"TCS.NS risk\"*, *\"Compare NVDA and AMD\"*\n"
+                "Here's what I can answer immediately using **live verified data**:\n"
+                "- **Any company:** *\"Tell me about NVDA\"*, *\"What are its risks?\"*, *\"Compare NVDA and AMD\"*\n"
+                "- **Rankings:** *\"Highest quality stocks\"*, *\"Biggest movers today\"*, *\"Most oversold stocks\"*, *\"Top insider buys\"*\n"
                 "- **Markets & shocks:** *\"Market mood today\"*, *\"Oil spike event study\"*, *\"Closest past macro regimes\"*\n"
                 "- **Signals & proof:** *\"Radar divergences\"*, *\"How accurate is Causal Lab?\"*, *\"Daily $100 basket\"*\n"
                 "- **Site guide:** *\"What is HRP?\"*, *\"How does the screener work?\"*, *\"Where are filings?\"*"
             ),
+            "suggestions": ["Market mood today", "Highest quality stocks", "Daily $100 basket", "How accurate is Causal Lab?"],
             "links": [
                 {"label": "Labs hub", "href": "/explore"},
                 {"label": "Screener", "href": "/screener"},
@@ -564,18 +643,13 @@ def answer_question(question: str, *, db_path: str = "") -> Dict[str, Any]:
             ],
         }
 
-    # Optional Layer 2 local GGUF phrasing (strictly Number-Locked, safe fallback to Layer 1)
-    polished, mode = _try_layer2_local_llm(q, result["answer"])
+    polished, mode, fb_reason = _try_layer2_local_llm(q, result["answer"], history=history)
     return {
         "question": q,
         "intent": result["intent"],
         "mode": mode,
+        "fallback_reason": fb_reason,
         "answer": polished + advice_note,
         "links": result.get("links", []),
-        "suggestions": [
-            "Market mood today",
-            "Radar divergences",
-            "How accurate is Causal Lab?",
-            "Oil spike event study",
-        ],
+        "suggestions": result.get("suggestions", ["Market mood today", "Radar divergences", "How accurate is Causal Lab?"]),
     }

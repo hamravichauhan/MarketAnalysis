@@ -69,11 +69,33 @@ def test_chatbot_all_intents_and_advice_guard(monkeypatch):
         assert "Daily $100 Research Sim" in r4["answer"]
         assert "cannot tell you to buy or sell" in r4["answer"]
 
-        # 6. API & /ask HTML page + floating widget present on /
+        # 6. Multi-turn pronoun resolution ("it" / "its") using history!
+        hist = [
+            {"role": "user", "content": "Tell me about NVDA"},
+            {"role": "assistant", "content": r1["answer"]},
+        ]
+        r5 = chatbot_engine.answer_question("What are its risks?", history=hist, db_path=db_path)
+        assert r5["intent"] == "company_snapshot"
+        assert "NVDA" in r5["answer"]
+        assert "5Y risk" in r5["answer"]
+        assert isinstance(r5.get("suggestions"), list) and len(r5["suggestions"]) >= 2
+
+        r6 = chatbot_engine.answer_question("Compare it with AMD", history=hist, db_path=db_path)
+        assert r6["intent"] == "compare_companies"
+        assert "NVDA" in r6["answer"] and "AMD" in r6["answer"]
+
+        # 7. Cross-universe rankings
+        r7 = chatbot_engine.answer_question("What are the highest quality stocks?", db_path=db_path)
+        assert r7["intent"] == "universe_ranking"
+        assert "Top 6 Highest Quality" in r7["answer"]
+
+        # 8. API & /ask HTML page + floating widget present on /
         client = TestClient(app_mod.app)
         assert client.get("/ask").status_code == 200
+        assert "Clear chat" in client.get("/ask").text
         assert "Ask AI" in client.get("/").text
-        r_api = client.post("/api/chat", json={"question": "How does the screener work?"})
+        r_api = client.post("/api/chat", json={"question": "How does the screener work?", "history": hist})
         assert r_api.status_code == 200
         assert r_api.json()["intent"] == "site_guide"
+        assert "fallback_reason" in r_api.json()
         assert client.get("/api/chat?q=NVDA").status_code == 200
