@@ -675,7 +675,7 @@ def _resolve_nav_section(request: Request, active_nav: str) -> Tuple[str, str]:
         return "companies", active_nav
     if active_nav in ("macro", "radar"):
         return "markets", active_nav
-    if active_nav in ("dataset", "quant", "portfolio", "event_study"):
+    if active_nav in ("dataset", "quant", "portfolio", "event_study", "explore"):
         return "explore", active_nav
     if active_nav in ("scorecard", "proof", "lab", "sources", "methodology"):
         return "track_record", active_nav
@@ -2647,6 +2647,12 @@ def portfolio_lab_page(request: Request, tickers: str = Query("NVDA,TSM,ASML.AS,
         "pf_chart_json": json.dumps(pf.get("equity_chart", {})) if pf.get("count") else "{}",
     })
     return templates.TemplateResponse(request, "portfolio.html", ctx)
+
+
+@app.get("/explore", response_class=HTMLResponse)
+def explore_labs_hub(request: Request):
+    ctx = _base_ctx(request, "explore")
+    return templates.TemplateResponse(request, "explore.html", ctx)
 
 
 @app.get("/event-study", response_class=HTMLResponse)

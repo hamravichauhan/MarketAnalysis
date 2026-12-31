@@ -56,7 +56,7 @@
       <a href="/" class="nav-primary-link {% if active_section == 'today' %}active{% endif %}" {% if active_section == 'today' %}aria-current="page"{% endif %}>Today</a>
       <a href="/companies" class="nav-primary-link {% if active_section == 'companies' %}active{% endif %}" {% if active_section == 'companies' %}aria-current="page"{% endif %}>Companies</a>
       <a href="/macro" class="nav-primary-link {% if active_section == 'markets' %}active{% endif %}" {% if active_section == 'markets' %}aria-current="page"{% endif %}>Markets</a>
-      <a href="/playground?tab=network" class="nav-primary-link {% if active_section == 'explore' %}active{% endif %}" {% if active_section == 'explore' %}aria-current="page"{% endif %}>Explore</a>
+      <a href="/explore" class="nav-primary-link {% if active_section == 'explore' %}active{% endif %}" {% if active_section == 'explore' %}aria-current="page"{% endif %}>Labs</a>
       <a href="/scorecard" class="nav-primary-link {% if active_section == 'track_record' %}active{% endif %}" {% if active_section == 'track_record' %}aria-current="page"{% endif %}>Track record</a>
     </nav>
 
@@ -83,39 +83,31 @@
     <div class="shell subnav-inner">
       {% if active_section == 'companies' %}
       <nav class="nav-links" aria-label="Companies section">
-        <a href="/companies" class="nav-link {% if active_subnav == 'companies' %}active{% endif %}" {% if active_subnav == 'companies' %}aria-current="page"{% endif %}>Directory ({{ stats.companies }})</a>
+        <a href="/companies" class="nav-link {% if active_subnav == 'companies' %}active{% endif %}" {% if active_subnav == 'companies' %}aria-current="page"{% endif %}>Browse ({{ stats.companies }})</a>
         <a href="/screener" class="nav-link {% if active_subnav == 'screener' %}active{% endif %}" {% if active_subnav == 'screener' %}aria-current="page"{% endif %}>Screener</a>
-        <a href="/dossiers" class="nav-link {% if active_subnav == 'dossiers' %}active{% endif %}" {% if active_subnav == 'dossiers' %}aria-current="page"{% endif %}>All company impacts</a>
-        <a href="/filings" class="nav-link {% if active_subnav == 'filings' %}active{% endif %}" {% if active_subnav == 'filings' %}aria-current="page"{% endif %}>Filings</a>
-        <a href="/compare?view=companies" class="nav-link {% if active_subnav == 'compare_companies' %}active{% endif %}" {% if active_subnav == 'compare_companies' %}aria-current="page"{% endif %}>Compare stocks</a>
+        <a href="/dossiers" class="nav-link {% if active_subnav == 'dossiers' %}active{% endif %}" {% if active_subnav == 'dossiers' %}aria-current="page"{% endif %}>Impacts</a>
+        <a href="/compare?view=companies" class="nav-link {% if active_subnav == 'compare_companies' %}active{% endif %}" {% if active_subnav == 'compare_companies' %}aria-current="page"{% endif %}>Compare</a>
       </nav>
       {% elif active_section == 'markets' %}
       <nav class="nav-links" aria-label="Markets section">
-        <a href="/macro" class="nav-link {% if active_subnav == 'macro' %}active{% endif %}" {% if active_subnav == 'macro' %}aria-current="page"{% endif %}>Global markets</a>
+        <a href="/macro" class="nav-link {% if active_subnav == 'macro' %}active{% endif %}" {% if active_subnav == 'macro' %}aria-current="page"{% endif %}>Global</a>
         <a href="/radar" class="nav-link {% if active_subnav == 'radar' %}active{% endif %}" {% if active_subnav == 'radar' %}aria-current="page"{% endif %}>Radar</a>
-        <a href="/compare?view=sectors" class="nav-link {% if active_subnav == 'compare_sectors' %}active{% endif %}" {% if active_subnav == 'compare_sectors' %}aria-current="page"{% endif %}>Industries &amp; regions</a>
+        <a href="/compare?view=sectors" class="nav-link {% if active_subnav == 'compare_sectors' %}active{% endif %}" {% if active_subnav == 'compare_sectors' %}aria-current="page"{% endif %}>Industries</a>
         <a href="/playground?tab=heatmap" class="nav-link {% if active_subnav == 'playground_heatmap' %}active{% endif %}" {% if active_subnav == 'playground_heatmap' %}aria-current="page"{% endif %}>Heat grid</a>
       </nav>
       {% elif active_section == 'explore' %}
-      <nav class="nav-links" aria-label="Explore tools">
-        <a href="/playground?tab=network" class="nav-link {% if active_subnav == 'playground_network' %}active{% endif %}" {% if active_subnav == 'playground_network' %}aria-current="page"{% endif %}>Supply chain</a>
-        <a href="/playground?tab=correlation" class="nav-link {% if active_subnav == 'playground_correlation' %}active{% endif %}" {% if active_subnav == 'playground_correlation' %}aria-current="page"{% endif %}>Correlation</a>
-        <a href="/playground?tab=replay" class="nav-link {% if active_subnav == 'playground_replay' %}active{% endif %}" {% if active_subnav == 'playground_replay' %}aria-current="page"{% endif %}>Time machine</a>
-        <a href="/compare?view=simulator" class="nav-link {% if active_subnav == 'compare_simulator' %}active{% endif %}" {% if active_subnav == 'compare_simulator' %}aria-current="page"{% endif %}>What-if</a>
-        <a href="/quant" class="nav-link {% if active_subnav == 'quant' %}active{% endif %}" {% if active_subnav == 'quant' %}aria-current="page"{% endif %}>Quant lab</a>
-        <a href="/portfolio" class="nav-link {% if active_subnav == 'portfolio' %}active{% endif %}" {% if active_subnav == 'portfolio' %}aria-current="page"{% endif %}>Portfolio lab</a>
+      <nav class="nav-links" aria-label="Labs section">
+        <a href="/explore" class="nav-link {% if active_subnav == 'explore' %}active{% endif %}" {% if active_subnav == 'explore' %}aria-current="page"{% endif %}>All tools</a>
+        <a href="/portfolio" class="nav-link {% if active_subnav == 'portfolio' %}active{% endif %}" {% if active_subnav == 'portfolio' %}aria-current="page"{% endif %}>Portfolio</a>
         <a href="/event-study" class="nav-link {% if active_subnav == 'event_study' %}active{% endif %}" {% if active_subnav == 'event_study' %}aria-current="page"{% endif %}>Event study</a>
-        <a href="/dataset" class="nav-link {% if active_subnav == 'dataset' %}active{% endif %}" {% if active_subnav == 'dataset' %}aria-current="page"{% endif %}>Data</a>
-        <a href="/proof#fun-100" class="nav-link">$100 toy</a>
+        <a href="/quant" class="nav-link {% if active_subnav == 'quant' %}active{% endif %}" {% if active_subnav == 'quant' %}aria-current="page"{% endif %}>Quant</a>
       </nav>
       {% elif active_section == 'track_record' %}
       <nav class="nav-links" aria-label="Track record section">
-        <a href="/scorecard" class="nav-link {% if active_subnav in ('scorecard', 'compare_thesis') %}active{% endif %}" {% if active_subnav in ('scorecard', 'compare_thesis') %}aria-current="page"{% endif %}>Timeline</a>
-        <a href="/daily-sim" class="nav-link {% if active_subnav == 'daily_sim' %}active{% endif %}" {% if active_subnav == 'daily_sim' %}aria-current="page"{% endif %}>Daily $100 log</a>
+        <a href="/scorecard" class="nav-link {% if active_subnav in ('scorecard', 'compare_thesis') %}active{% endif %}" {% if active_subnav in ('scorecard', 'compare_thesis') %}aria-current="page"{% endif %}>Calls</a>
         <a href="/proof" class="nav-link {% if active_subnav == 'proof' %}active{% endif %}" {% if active_subnav == 'proof' %}aria-current="page"{% endif %}>Daily proof</a>
-        <a href="/lab" class="nav-link {% if active_subnav == 'lab' %}active{% endif %}" {% if active_subnav == 'lab' %}aria-current="page"{% endif %}>Accuracy by slice</a>
-        <a href="/sources" class="nav-link {% if active_subnav == 'sources' %}active{% endif %}" {% if active_subnav == 'sources' %}aria-current="page"{% endif %}>News sources</a>
-        <a href="/methodology" class="nav-link {% if active_subnav == 'methodology' %}active{% endif %}" {% if active_subnav == 'methodology' %}aria-current="page"{% endif %}>How it works</a>
+        <a href="/lab" class="nav-link {% if active_subnav == 'lab' %}active{% endif %}" {% if active_subnav == 'lab' %}aria-current="page"{% endif %}>Accuracy</a>
+        <a href="/sources" class="nav-link {% if active_subnav == 'sources' %}active{% endif %}" {% if active_subnav == 'sources' %}aria-current="page"{% endif %}>Sources</a>
       </nav>
       {% else %}
       <nav class="nav-links" aria-label="Today section">
@@ -152,9 +144,9 @@
     {{ icon('trending-up', 20) }}
     <span>Markets</span>
   </a>
-  <a href="/playground?tab=network" class="bottom-nav-link {% if active_section == 'explore' %}active{% endif %}" {% if active_section == 'explore' %}aria-current="page"{% endif %}>
+  <a href="/explore" class="bottom-nav-link {% if active_section == 'explore' %}active{% endif %}" {% if active_section == 'explore' %}aria-current="page"{% endif %}>
     {{ icon('compass', 20) }}
-    <span>Explore</span>
+    <span>Labs</span>
   </a>
   <a href="/scorecard" class="bottom-nav-link {% if active_section == 'track_record' %}active{% endif %}" {% if active_section == 'track_record' %}aria-current="page"{% endif %}>
     {{ icon('check-square', 20) }}
@@ -218,6 +210,7 @@
     <div id="cmdResults" style="max-height:360px; overflow-y:auto; padding:14px 16px;">
       <div class="muted" style="font-size:12px; font-weight:600; margin-bottom:10px;">Quick jumps</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a href="/explore" class="chip">All labs</a>
         <a href="/briefing" class="chip">1-min brief</a>
         <a href="/daily-sim" class="chip">Daily $100</a>
         <a href="/screener" class="chip">Screener ({{ stats.companies }})</a>
@@ -225,6 +218,7 @@
         <a href="/portfolio" class="chip">Portfolio lab</a>
         <a href="/event-study" class="chip">Event study</a>
         <a href="/quant" class="chip">Quant lab</a>
+        <a href="/filings" class="chip">Filings</a>
         <a href="/companies" class="chip">All companies</a>
         <a href="/dossiers" class="chip">All company impacts</a>
         <a href="/playground?tab=heatmap" class="chip">Heat grid</a>

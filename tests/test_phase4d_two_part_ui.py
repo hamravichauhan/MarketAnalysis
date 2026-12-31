@@ -139,7 +139,7 @@ def test_two_part_navigation_and_markdown_sanitization(isolated_db):
     r_home = client.get("/")
     assert r_home.status_code == 200
     # 5-item primary navigation (desktop top bar + phone bottom bar) & self-hosted fonts
-    for label in ("Today", "Companies", "Markets", "Explore", "Track record"):
+    for label in ("Today", "Companies", "Markets", "Labs", "Track record"):
         assert label in r_home.text
     assert 'class="nav-primary"' in r_home.text
     assert 'class="bottom-nav"' in r_home.text
@@ -166,7 +166,10 @@ def test_two_part_navigation_and_markdown_sanitization(isolated_db):
 
     r_ds = client.get("/dataset")
     assert r_ds.status_code == 200
-    assert "$100 toy" in r_ds.text
+    assert "All tools" in r_ds.text
+    r_ex = client.get("/explore")
+    assert r_ex.status_code == 200
+    assert "$100 fun tracker" in r_ex.text
     assert "Global Market Scoreboard &amp; Data" in r_ds.text
     assert "Best News Source for Each Company" in r_ds.text
     assert "All 15 Industries" in r_ds.text

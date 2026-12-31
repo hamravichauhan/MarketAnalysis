@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Research Labs &amp; Tools — Causal Lab{% endblock %}
+{% block content %}
+
+<section class="today-head" style="padding-bottom:14px; margin-bottom:20px;">
+  <div>
+    <p class="today-kicker" style="margin-bottom:4px;">{{ stats.companies }} global leaders &middot; 5 trading hubs &middot; 15 industries</p>
+    <h1 class="today-title" style="margin-bottom:4px;">Research labs &amp; tools</h1>
+    <p class="muted" style="margin:0; font-size:15px;">Every interactive analyzer, visual playground, and raw data explorer in one place.</p>
+  </div>
+</section>
+
+<!-- 1. CORE RESEARCH LABS -->
+<div class="section-label" style="margin-top:0;"><span>Core research labs</span></div>
+<div class="company-grid" style="grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); margin-bottom:26px;">
+  <a href="/portfolio" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="font-size:16px; color:var(--text);">Portfolio stress lab</strong>
+      <span class="dir-pill up" style="font-size:10.5px;">HRP</span>
+    </div>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Test 2&ndash;12 stocks for hidden correlation overlaps, 5Y macro shock drops, VaR/CVaR, and Hierarchical Risk Parity weights.</p>
+  </a>
+
+  <a href="/event-study" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="font-size:16px; color:var(--text);">5Y event study</strong>
+      <span class="dir-pill neutral" style="font-size:10.5px;">12 triggers</span>
+    </div>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">See how all 5 hubs and 150 stocks actually reacted after Oil, VIX, US 10Y, Copper, and USD shocks &mdash; plus earnings drift &amp; macro analogs.</p>
+  </a>
+
+  <a href="/quant" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="font-size:16px; color:var(--text);">Quant lab</strong>
+      <span class="dir-pill neutral" style="font-size:10.5px;">5Y playbook</span>
+    </div>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Volatility-adjusted surprise movers (&sigma;), cross-asset correlation matrix, news tone momentum, and VIX regime playbook.</p>
+  </a>
+
+  <a href="/compare?view=simulator" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="font-size:16px; color:var(--text);">What-if simulator</strong>
+      <span class="dir-pill mixed" style="font-size:10.5px;">Sliders</span>
+    </div>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Drag sliders for Oil, 10Y yield, USD/INR, USD/JPY, and Copper to estimate top winners and pressured stocks from 252D betas.</p>
+  </a>
+</div>
+
+<!-- 2. INTERACTIVE VISUAL PLAYGROUNDS -->
+<div class="section-label"><span>Interactive visual playgrounds</span></div>
+<div class="company-grid" style="grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); margin-bottom:26px;">
+  <a href="/playground?tab=network" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <strong style="font-size:16px; color:var(--text);">Supply-chain graph</strong>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Click any supplier or customer node to re-center the 2-hop graph and simulate oil, chip-curb, or rate ripples.</p>
+  </a>
+
+  <a href="/playground?tab=correlation" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <strong style="font-size:16px; color:var(--text);">Macro &harr; stock correlation</strong>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Pair any stock with any macro driver across 3M&ndash;5Y to see normalized dual lines, return scatter, and plain-English correlation.</p>
+  </a>
+
+  <a href="/playground?tab=replay" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <strong style="font-size:16px; color:var(--text);">Time machine replay</strong>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Press Play to watch all 15 industries rotate week by week across historical momentum quadrants.</p>
+  </a>
+
+  <a href="/playground?tab=heatmap" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <strong style="font-size:16px; color:var(--text);">World heat grid</strong>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Color-coded wall of all {{ stats.companies }} companies grouped by industry &mdash; toggle 1D/1W/1M/1Y, news mood, or unusual swing.</p>
+  </a>
+</div>
+
+<!-- 3. DATA, FILINGS & EXTRAS -->
+<div class="section-label"><span>Data, filings &amp; extras</span></div>
+<div class="company-grid" style="grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); margin-bottom:0;">
+  <a href="/filings" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <strong style="font-size:16px; color:var(--text);">Official filings</strong>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Browse {{ stats.filings | fmt_num }} SEC 8-K/10-K/Form 4, India NSE order wins, and executive open-market trades.</p>
+  </a>
+
+  <a href="/dataset" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <strong style="font-size:16px; color:var(--text);">Raw dataset explorer</strong>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Inspect stored events, prices, macro observations, filings, and dossiers directly.</p>
+  </a>
+
+  <a href="/methodology" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <strong style="font-size:16px; color:var(--text);">How it works</strong>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Zero-hindsight rules, number-lock checks, SHA-256 proof chain, and data sources.</p>
+  </a>
+
+  <a href="/proof#fun-100" class="card" style="margin:0; display:flex; flex-direction:column; gap:6px; text-decoration:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <strong style="font-size:16px; color:var(--text);">$100 fun tracker</strong>
+      <span class="dir-pill mixed" style="font-size:10.5px;">Toy</span>
+    </div>
+    <p class="muted" style="font-size:13px; margin:0; line-height:1.45;">Playful &ldquo;what if you put $100 in&rdquo; paper math replay vs. S&amp;P 500. Strictly for fun, not advice.</p>
+  </a>
+</div>
+
+{% endblock %}
