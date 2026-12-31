@@ -54,6 +54,7 @@ import v8_events
 import v8_intel
 import v8_research_engine
 import v8_risk
+import v9_calibration
 import semantic_index
 from playground import (
     build_company_event_pins,
@@ -2191,6 +2192,8 @@ def signal_lab_page(request: Request, horizon: Optional[int] = Query(None)):
     lab = mem_cached(f"lab_metrics:{horizon or 'all'}", 90.0, lambda: compute_signal_lab_metrics(horizon=horizon))
     calibration = mem_cached("v8_calibration_report", 90.0, v8_analytics.build_forward_calibration_report)
     v9_metrics = mem_cached("v9_rank_ic_brier", 120.0, v8_research_engine.compute_rank_ic_and_brier)
+    v9_cal = mem_cached("v9_platt_mech_cal", 120.0, v9_calibration.build_calibration_and_mechanism_priors)
+    triple_barrier = mem_cached("v9_triple_barrier", 180.0, v9_calibration.evaluate_triple_barrier_grades)
     src_chart = json.dumps({
         "type": "bar",
         "labels": [b["label"] for b in lab["by_source"][:8]],
@@ -2207,6 +2210,8 @@ def signal_lab_page(request: Request, horizon: Optional[int] = Query(None)):
         "lab": lab,
         "calibration": calibration,
         "v9_metrics": v9_metrics,
+        "v9_cal": v9_cal,
+        "triple_barrier": triple_barrier,
         "selected_horizon": horizon,
         "src_chart_json": src_chart,
         "hub_chart_json": hub_chart,
@@ -2722,6 +2727,21 @@ def api_v9_hrp(tickers: str = Query("NVDA,TSM,ASML.AS,TCS.NS,XOM")):
 @app.get("/api/v9/conformal/{ticker}")
 def api_v9_conformal(ticker: str, alpha: float = Query(0.20, ge=0.05, le=0.50)):
     return v8_research_engine.compute_split_conformal_band(ticker, alpha=alpha)
+
+
+@app.get("/api/v9/calibration")
+def api_v9_calibration():
+    return mem_cached("v9_platt_mech_cal", 120.0, v9_calibration.build_calibration_and_mechanism_priors)
+
+
+@app.get("/api/v9/triple-barrier")
+def api_v9_triple_barrier():
+    return mem_cached("v9_triple_barrier", 180.0, v9_calibration.evaluate_triple_barrier_grades)
+
+
+@app.get("/api/v9/macro-causality")
+def api_v9_macro_causality():
+    return mem_cached("v9_var_lag_macro", 300.0, v8_research_engine.discover_variable_lag_macro_causality)
 
 
 @app.get("/api/v8/event-study.csv", response_class=PlainTextResponse)

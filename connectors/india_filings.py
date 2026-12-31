@@ -407,6 +407,22 @@ def parse_nse_event_calendar(payload: Any, symbol_to_company: Dict[str, Dict[str
     return out
 
 
+_ESOP_NOISE_TOKENS = (
+    "welfare trust",
+    "esop trust",
+    "employee trust",
+    "employees trust",
+    "employee stock",
+    "staff welfare",
+)
+
+
+def is_esop_trust_insider(name: str) -> bool:
+    """Returns True for ESOP / Employee Welfare Trusts that are not executive conviction buys."""
+    low = (name or "").strip().lower()
+    return any(tok in low for tok in _ESOP_NOISE_TOKENS)
+
+
 def parse_nse_pit_insiders(payload: Any, company_id: int) -> List[Dict[str, Any]]:
     """Parses India SEBI PIT open-market insider buys ('P') & sells ('S') cleanly."""
     rows = payload.get("data") if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
@@ -424,6 +440,8 @@ def parse_nse_pit_insiders(payload: Any, company_id: int) -> List[Dict[str, Any]
         if not code:
             continue
         name = " ".join(str(r.get("acqName") or "").split()).strip() or "Promoter/Insider"
+        if is_esop_trust_insider(name):
+            continue
         role = " ".join(str(r.get("personCategory") or "Insider").split()).strip()[:60]
         tx_date, _ = _parse_nse_date(str(r.get("date") or r.get("acqfromDt") or ""))
         try:

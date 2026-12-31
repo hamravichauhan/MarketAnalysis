@@ -446,12 +446,30 @@ def compute_hrp_weights(tickers: List[str], *, db_path: str = "") -> Dict[str, A
         m = sum(vals) / len(vals)
         var_map[t] = max(1e-10, sum((v - m) ** 2 for v in vals) / max(1, len(vals) - 1))
 
-    def _corr(a: str, b: str) -> float:
+    def _raw_corr(a: str, b: str) -> float:
+        if a == b:
+            return 1.0
         xa = [rmaps[a][d] for d in common]
         xb = [rmaps[b][d] for d in common]
         ma, mb = sum(xa) / len(xa), sum(xb) / len(xb)
         cov = sum((u - ma) * (v - mb) for u, v in zip(xa, xb)) / max(1, len(xa) - 1)
         return max(-1.0, min(1.0, cov / math.sqrt(var_map[a] * var_map[b])))
+
+    # Ledoit-Wolf constant-correlation shrinkage (stabilizes noisy cross-timezone matrices)
+    pair_corrs = [_raw_corr(valid[i], valid[j]) for i in range(len(valid)) for j in range(i + 1, len(valid))]
+    avg_r = (sum(pair_corrs) / len(pair_corrs)) if pair_corrs else 0.0
+    # Shrinkage intensity scales mildly with N/T ratio (clamped [0.10, 0.35])
+    shrink_delta = max(0.10, min(0.35, len(valid) / max(1.0, len(common) * 0.25)))
+    corr_cache: Dict[Tuple[str, str], float] = {}
+    for a in valid:
+        for b in valid:
+            if a == b:
+                corr_cache[(a, b)] = 1.0
+            else:
+                corr_cache[(a, b)] = max(-1.0, min(1.0, (1.0 - shrink_delta) * _raw_corr(a, b) + shrink_delta * avg_r))
+
+    def _corr(a: str, b: str) -> float:
+        return corr_cache[(a, b)]
 
     # Greedy nearest-neighbor quasi-diagonalization ordering using sqrt(0.5*(1-r))
     order = [valid[0]]
@@ -493,9 +511,73 @@ def compute_hrp_weights(tickers: List[str], *, db_path: str = "") -> Dict[str, A
 
     return {
         "n_days": len(common),
+        "shrinkage_delta": round(shrink_delta, 3),
         "order": order,
         "weights_pct": {t: round(weights[t] * 100.0, 1) for t in order},
         "equal_weight_pct": round(100.0 / len(order), 1),
+    }
+
+
+def discover_variable_lag_macro_causality(*, db_path: str = "") -> Dict[str, Any]:
+    """
+    Tests variable lags (t-1, t-2, t-3) from major macro drivers
+    (BRENT, COPPER, US10Y, DXY, VIX) -> global equity benchmarks
+    with Benjamini-Hochberg FDR q-value correction.
+    """
+    init_db(db_path)
+    drivers = ["BRENT", "COPPER", "US10Y", "DXY", "VIX"]
+    targets = ["IDX_GSPC", "IDX_NSEI", "IDX_STOXX50E", "IDX_N225", "IDX_HSI"]
+    conn = get_db_connection(db_path)
+    try:
+        rmaps: Dict[str, Dict[str, float]] = {}
+        for sk in drivers + targets:
+            rows = conn.execute(
+                "SELECT obs_date, value FROM macro_observations WHERE series_key = ? ORDER BY obs_date ASC",
+                (sk,),
+            ).fetchall()
+            rm: Dict[str, float] = {}
+            for i in range(1, len(rows)):
+                p0, p1 = float(rows[i - 1]["value"]), float(rows[i]["value"])
+                if p0 > 0 and p1 > 0:
+                    rm[str(rows[i]["obs_date"])] = (p1 / p0) - 1.0
+            rmaps[sk] = rm
+    finally:
+        conn.close()
+
+    results: List[Dict[str, Any]] = []
+    p_vals: List[float] = []
+    for drv in drivers:
+        for tgt in targets:
+            common = sorted(set(rmaps[drv].keys()) & set(rmaps[tgt].keys()))
+            if len(common) < 120:
+                continue
+            sr_full = [rmaps[drv][d] for d in common]
+            dr_full = [rmaps[tgt][d] for d in common]
+            for lag in (1, 2, 3):
+                # Shift driver forward by `lag - 1` so _granger_lag1_beta tests drv(t-lag) -> tgt(t)
+                sr = sr_full[: len(sr_full) - (lag - 1)]
+                dr = dr_full[lag - 1 :]
+                b2, t_st, p_val = _granger_lag1_beta(sr, dr)
+                p_vals.append(p_val)
+                results.append({
+                    "driver": drv,
+                    "target": tgt,
+                    "lag_days": lag,
+                    "n_days": len(sr) - 1,
+                    "beta": round(b2, 4),
+                    "t_stat": round(t_st, 2),
+                    "p_value": round(p_val, 5),
+                })
+
+    q_vals = _benjamini_hochberg(p_vals)
+    for item, q in zip(results, q_vals):
+        item["fdr_q_value"] = round(q, 5)
+        item["fdr_verified"] = q < 0.10
+    verified = sorted([x for x in results if x["fdr_verified"]], key=lambda x: x["fdr_q_value"])
+    return {
+        "tests_run": len(results),
+        "fdr_verified_q_lt_010": len(verified),
+        "top_links": verified[:12],
     }
 
 

@@ -101,6 +101,68 @@
   </div>
   {% endif %}
 
+  {% if v9_cal and not v9_cal.error %}
+  <div class="grid-equal-2" style="gap:18px; margin-bottom:20px;">
+    <div class="card" style="margin:0;">
+      <div class="card-title">
+        <span>Platt + Bayesian calibration (before &rarr; after)</span>
+        <span class="dir-pill {% if v9_cal.bss_calibrated > 0 %}up{% else %}mixed{% endif %}" style="font-size:10.5px;">
+          BSS {{ "%+.4f"|format(v9_cal.bss_raw) }} &rarr; {{ "%+.4f"|format(v9_cal.bss_calibrated) }}
+        </span>
+      </div>
+      <p class="muted" style="font-size:12.5px; margin:0 0 10px;">
+        Brier Score improved from <strong>{{ "%.4f"|format(v9_cal.brier_raw) }}</strong> to <strong class="pos">{{ "%.4f"|format(v9_cal.brier_calibrated) }}</strong> (base-rate ref {{ "%.4f"|format(v9_cal.brier_baseline) }}, {{ v9_cal.n_clean }} clean calls, {{ v9_cal.skipped_boilerplate }} boilerplate skipped).
+      </p>
+      <div class="table-wrap" style="margin:0; box-shadow:none;">
+        <table class="data-table compact-table">
+          <thead><tr><th>Mechanism</th><th class="num">N</th><th class="num">Raw %</th><th class="num">Shrunk Prior</th></tr></thead>
+          <tbody>
+            {% for mp in v9_cal.mechanism_priors[:6] %}
+            <tr>
+              <td style="font-size:12px;"><strong>{{ mp.mechanism.replace('_', ' ') | title }}</strong></td>
+              <td class="num mono">{{ mp.n }}</td>
+              <td class="num mono muted">{{ "%.1f%%"|format(mp.raw_hit_pct) }}</td>
+              <td class="num mono {{ 'pos' if mp.shrunk_prob_pct >= 50 else 'neg' }}" style="font-weight:700;">{{ "%.1f%%"|format(mp.shrunk_prob_pct) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {% if triple_barrier %}
+    <div class="card" style="margin:0;">
+      <div class="card-title">
+        <span>Triple-barrier path grading (&plusmn;{{ triple_barrier.atr_mult }}&times; ATR, {{ triple_barrier.max_days }}D)</span>
+      </div>
+      <div class="metric-strip" style="margin:6px 0 10px;">
+        <div class="metric-cell">
+          <div class="metric-lbl">Target hit first</div>
+          <div class="metric-val pos">{{ triple_barrier.counts.PROFIT_TARGET }}</div>
+          <div class="metric-sub">{{ "%.1f%%"|format(triple_barrier.target_vs_stop_pct) if triple_barrier.target_vs_stop_pct is not none else "—" }} vs stops</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-lbl">Stop hit first</div>
+          <div class="metric-val neg">{{ triple_barrier.counts.STOP_LOSS }}</div>
+          <div class="metric-sub">Path risk check</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-lbl">Time expiry</div>
+          <div class="metric-val">{{ triple_barrier.counts.TIME_EXPIRY }}</div>
+          <div class="metric-sub">{{ triple_barrier.max_days }}D cap</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-lbl">Still pending</div>
+          <div class="metric-val muted">{{ triple_barrier.counts.PENDING }}</div>
+          <div class="metric-sub">Active calls</div>
+        </div>
+      </div>
+      <p class="muted" style="font-size:12px; margin:0;">Checks which volatility-scaled barrier was hit FIRST (read-only over immutable T=0 locks).</p>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
   {% if calibration and calibration.total_settled > 0 %}
   <div class="card" style="margin-bottom:20px;">
     <div class="card-title">
